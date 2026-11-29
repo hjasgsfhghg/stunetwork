@@ -20,5 +20,13 @@ namespace StuNetwork.APP
         {
             InitializeComponent();
         }
+
+        private void LoginButton_Click(object sender, RoutedEventArgs e)
+        {
+            string username = UsernameTextBox.Text;
+            string password = PasswordBox.Password;
+
+            MessageBox.Show($"Username: {username}, Password: {password}");
+        }
     }
 }
