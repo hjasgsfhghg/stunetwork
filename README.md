@@ -37,8 +37,11 @@ dotnet test                       # 期望：全部通过
 # 采 10 秒，按四类和进程打印。不用带参数：工具会自动找 config/campus.txt
 dotnet run --project tools/StuNetwork.Smoke -- --seconds 10
 
-# 也可以显式指定表（例如临时试用别人给的表）
-dotnet run --project tools/StuNetwork.Smoke -- --seconds 10 --cidr 某人的表.txt --internal-cidr 内网段.txt
+# 带字节自检：通过回环发 5 MB 已知流量，核对“抓到的字节数”准不准（不依赖外网）
+dotnet run --project tools/StuNetwork.Smoke -- --seconds 10 --probe-mb 5
+
+# 一键验证（自动提权、采 10 秒 + 5 MB 自检、结果写 %TEMP%\stunetwork-capture-verify.log）
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools\verify-capture.ps1
 ```
 
 ## 填你们学校的网段（这一步必须人工做）

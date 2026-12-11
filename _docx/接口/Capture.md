@@ -128,10 +128,14 @@ var stats = capture.Stats;
 - **任务②**：`LinkClassifier.TryClassify(entry, out var category)` 直接吃 `LogEntry`，见 `Classify.md`。
 - **任务③**：建议 `FlowKey = (PID, Protocol, LocalAddress, LocalPort, RemoteAddress, RemotePort)`，
   `RemoteAddress` 用派生属性而不是 `DestinationAddress`；`ConnectionEvent` 用来及时归档流。
+  ⚠ **聚合键必须用 `PID`，不要用 `PName`**：同一进程的前几条事件可能解析不到进程名（实测会同时出现
+  `Weixin (31264)` 和 `PID 31264 (31264)` 两行），按名字聚合会把一个进程拆成两条流。
+  `ProcessNameCache` 已经会把后出现的名字补到后续事件上，但**已经发出去的记录改不了**，
+  所以“名字”只用来展示，不用来当键。
 - **任务⑤**：UI 不要直接逐条渲染 `LogEntry`，等③的快照；`Stats.Dropped` 要在界面上提示。
 
 ## 10. 变更记录
 
 | 日期 | 内容 |
 | :--- | :--- |
-| 12.11 | 修复 TCP Send 全丢（类型判断错误）；补 IPv6 四组事件；时间戳统一 UTC（不再信任 `TraceEvent.TimeStamp` 的 Kind）；新增 `Stats`/`LastError`/`ConnectionEvent`；状态机化 `Start/Stop`（可重入、可重启）；`app.manifest` 提权；新增 `SessionClock`（可单测） |
+| 12.11 | 修复 TCP Send 全丢（类型判断错误）；补 IPv6 四组事件；时间戳统一 UTC（不再信任 `TraceEvent.TimeStamp` 的 Kind）；新增 `Stats`/`LastError`/`ConnectionEvent`；状态机化 `Start/Stop`（可重入、可重启）；`app.manifest` 提权；新增 `SessionClock`（可单测）；新增 `ProcessNameCache`（进程名后补，避免按名字拆流）；真机验证：回环发 5 MB → 抓包统计 10.0 MB（收发各一次）、275 条事件 / 0 丢弃 / 0 解析失败 |

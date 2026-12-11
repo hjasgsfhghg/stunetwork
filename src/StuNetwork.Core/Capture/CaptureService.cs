@@ -20,6 +20,7 @@ public sealed class CaptureService : ICaptureService
     private readonly Channel<LogEntry> _channel;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SessionClock _clock = new();
+    private readonly ProcessNameCache _processNames = new();
     private readonly int _capacity;
     private readonly int _bufferSizeMB;
 
@@ -315,11 +316,8 @@ public sealed class CaptureService : ICaptureService
         }
     }
 
-    private static string ResolveProcessName(TraceEvent data)
-    {
-        var name = data.ProcessName;
-        return string.IsNullOrWhiteSpace(name) ? $"PID {data.ProcessID}" : name;
-    }
+    private string ResolveProcessName(TraceEvent data)
+        => _processNames.Resolve(data.ProcessID, data.ProcessName);
 
     // ================= 残留会话清理 =================
 
