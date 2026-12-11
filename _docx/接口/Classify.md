@@ -147,7 +147,29 @@ config/campus-internal.txt          真表（.gitignore）
 | `campus.txt` | `2001:250:3003::/48` | **APNIC RDAP 登记名 `STU6-CERNET`**（注册局直接确认） |
 | `campus-internal.txt` | `172.29.0.0/16` | 本机 `172.29.30.130/16` + 网关 `172.29.255.254` + 网络配置文件 `stu.edu.cn` |
 
-反例：`202.104.245.186` 也出现在学校域名的 DNS 应答里，但它属于 `CHINANET-GD`（中国电信），**不能**当校园网段加进去。
+反例：`202.104.245.186` 也出现在学校域名的 DNS 应答里，但它属于 `CHINET-GD`（中国电信），**不能**当校园网段加进去。
+
+### 网段表的定期维护
+
+`tools/update-cidr.ps1` 负责维护这两张表，不需要管理员权限：
+
+```powershell
+pwsh -File tools/update-cidr.ps1 -Mode Verify       # 校验表里的网段是否仍登记在校园网/CERNET 名下
+pwsh -File tools/update-cidr.ps1 -Mode FetchCernet  # 拉 AS4538 当前宣告前缀，生成 config/cernet.reference.txt
+pwsh -File tools/update-cidr.ps1 -Mode Write        # 按已知网段重新生成 config/campus.txt（先备份为 .bak）
+pwsh -File tools/update-cidr.ps1 -Mode All          # Verify + FetchCernet
+```
+
+退出码：`0` 正常、`1` 校验未通过、`2` 数据源不可用。
+
+能力边界：
+- IPv6 由注册局直接登记到校（`STU6-CERNET`），`Verify` 能精确确认；
+- IPv4 的 `/20` 是 CERNET 内部的再分配，RDAP 只登记到 `202.192.0.0/13`，
+  所以 `Verify` 的结论是“仍在 CERNET 分配内”，**无法从注册局确认到校**；
+- `cernet.reference.txt` 只作对照，**不要**直接当校园网表——CERNET 覆盖全国高校。
+
+定期执行建议：Windows 任务计划程序按周运行 `-Mode Verify` 即可（网段变化极少，
+`FetchCernet` 只在需要对照时手动跑一次），失败时退出码非 0 便于监控。
 
 ## 8. 已知限制（设计级，不是 bug）
 

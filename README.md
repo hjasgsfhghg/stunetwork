@@ -59,6 +59,16 @@ copy campus-internal.example.txt campus-internal.txt  # 内网段：校内私网
 - 只提交 `*.example.txt` 模板，新人 clone 下来照抄改数字即可。
 - 没填之前：表是空的，所有流量都会落进“非校园网-外网”，工具会打印“不具备计费意义”的警告。
 
+### 网段维护
+
+```powershell
+pwsh -File tools/update-cidr.ps1 -Mode Verify       # 校验网段登记归属（走 APNIC RDAP）
+pwsh -File tools/update-cidr.ps1 -Mode FetchCernet  # 拉 CERNET(AS4538) 前缀作参考，不参与判定
+pwsh -File tools/update-cidr.ps1 -Mode Write        # 重新生成 campus.txt（原文件备份为 .bak）
+```
+
+建议每周跑一次 `-Mode Verify`（可挂到任务计划程序），退出码非 0 说明网段登记有变化或网络不通。
+
 WPF 界面：用管理员身份运行 `src/StuNetwork.APP/bin/Debug/net10.0-windows/StuNetwork.APP.exe`
 （当前仍是登录页 demo，等任务⑤接上数据）。
 
@@ -75,11 +85,11 @@ WPF 界面：用管理员身份运行 `src/StuNetwork.APP/bin/Debug/net10.0-wind
 
 | # | 任务 | 代码 | 接口文档 |
 | :--- | :--- | :--- | :--- |
-| ① | ETW 采集 | ✅ 完成（含 IPv6、连接事件、统计与错误上报） | ✅ `Capture.md` |
-| ② | CIDR 匹配与分类 | ✅ 完成（Trie 最长前缀匹配 + 四类判定 + 单测） | ✅ `Classify.md` |
-| ③ | 流表聚合与计费 | ✅ 完成（流表 + 三种归档 + 容量淘汰 + 单测） | ✅ `Flow.md` |
-| ④ | 持久化（SQLite） | ⬜ 待认领 | ⬜ |
-| ⑤ | WPF UI | ⬜ 待认领（当前是登录 demo） | ⬜ |
+| ① | ETW 采集 | 完成（含 IPv6、连接事件、统计与错误上报） | 完成 `Capture.md` |
+| ② | CIDR 匹配与分类 | 完成（Trie 最长前缀匹配 + 四类判定 + 单测） | 完成 `Classify.md` |
+| ③ | 流表聚合与计费 | 完成（流表 + 三种归档 + 容量淘汰 + 单测） | 完成 `Flow.md` |
+| ④ | 持久化（SQLite） | 待认领 | 待补 |
+| ⑤ | WPF UI | 待认领（当前是登录 demo） | 待补 |
 
 ## 已知限制
 

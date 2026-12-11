@@ -35,7 +35,7 @@ public sealed record LogEntry
 {
     /// <summary>
     /// true = 本机收（Recv）。
-    /// ⚠ 方向只表示“这条数据是收还是发”，**不影响地址语义**：
+    /// 注意：方向只表示“这条数据是收还是发”，**不影响地址语义**：
     /// ETW 内核网络事件的 saddr 恒为本机、daddr 恒为对端，收方向也一样。
     /// 实测反例：TcpIp/Recv 的 saddr 是 172.29.30.130（本机），daddr 才是 20.50.88.245（对端）。
     /// </summary>

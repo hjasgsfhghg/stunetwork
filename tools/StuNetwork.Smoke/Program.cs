@@ -248,22 +248,22 @@ if (probeMegabytes > 0)
 
     if (probeTransferred > 0 && Math.Abs(probeBytes - doubled) <= tolerance)
     {
-        Console.WriteLine("  ✅ 收发各记一次，与预期 2 × 发送量一致，字节计数正确");
+        Console.WriteLine("  [通过] 收发各记一次，与预期 2 × 发送量一致，字节计数正确");
     }
     else if (probeTransferred > 0 && Math.Abs(probeBytes - probeTransferred) <= tolerance)
     {
-        Console.WriteLine("  ✅ 实测约 1 × 发送量：本机只上报单方向回环事件，字节数正确");
+        Console.WriteLine("  [通过] 实测约 1 × 发送量：本机只上报单方向回环事件，字节数正确");
     }
     else
     {
-        Console.WriteLine($"  ⚠ 预期约 {FormatBytes(doubled)}，偏差较大，结合上面的 Dropped/解析失败排查");
+        Console.WriteLine($"  [警告] 预期约 {FormatBytes(doubled)}，偏差较大，结合上面的 Dropped/解析失败排查");
     }
 }
 
 if (campusCidr.Count == 0 || campusIsExample || internalIsExample)
 {
     Console.WriteLine();
-    Console.WriteLine("⚠ 当前用的是示例表/空表，分类结果不具备计费意义。");
+    Console.WriteLine("[警告] 当前用的是示例表/空表，分类结果不具备计费意义。");
     Console.WriteLine("  把 config/campus.example.txt 复制成 config/campus.txt，填入本校网段（campus.txt 不进 git）。");
 }
 

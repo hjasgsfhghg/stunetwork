@@ -2,9 +2,9 @@ namespace StuNetwork.Core.Capture;
 
 /// <summary>
 /// ETW 时间换算器。
-/// 坑：TraceEvent 的 TraceEvent.TimeStamp 是 DateTime，Kind 不受我们控制，
+/// 坑：TraceEvent 的 TraceEvent.TimeStamp 是 DateTime，Kind 无法保证，
 /// 直接 new DateTimeOffset(TimeStamp) 有整体偏移 8 小时的风险。
-/// 所以这里只信“相对毫秒”，把它加到我们自己的 UTC 锚点上，结果一定是 UTC。
+/// 所以这里只信“相对毫秒”，把它加到自建的 UTC 锚点上，结果一定是 UTC。
 /// </summary>
 public sealed class SessionClock
 {
