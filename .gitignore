@@ -9,3 +9,14 @@
 # 真实网段表不进仓库（各人网络不同，且属于本校网络信息），只提交 .example 模板
 config/campus.txt
 config/campus-internal.txt
+
+# 测试与覆盖率产物
+TestResults/
+TestResults/**/*.xml
+coverage*.xml
+coverage*.json
+
+# Visual Studio 用户文件
+*.csproj.user
+*.suo
+*.user
