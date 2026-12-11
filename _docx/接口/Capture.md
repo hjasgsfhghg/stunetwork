@@ -50,21 +50,33 @@ await capture.StopAsync();                                // 幂等，可重复�
 | `SourceAddress` / `SourcePort` | `string` / `int` | ETW 原始 saddr/sport，**语义随方向变化** |
 | `DestinationAddress` / `DestinationPort` | `string` / `int` | ETW 原始 daddr/dport |
 
-### 方向约定（最容易错的地方）
+### 地址语义（这里有真机踩出来的坑，务必看）
 
-| 方向 | 对端 | 本机 |
+**对外契约：`SourceAddress` 恒为本机、`DestinationAddress` 恒为对端，与方向无关。**
+方向（`Recv/Send`）只表示"这条数据是本机收还是发"。
+
+之所以要专门归一化，是因为内核给 TCP 和 UDP 的地址方向**不一致**（真机实测）：
+
+| 事件 | 内核给的 saddr | 处理 |
 | :--- | :--- | :--- |
-| `Recv` | `SourceAddress` / `SourcePort` | `DestinationAddress` / `DestinationPort` |
-| `Send` | `DestinationAddress` / `DestinationPort` | `SourceAddress` / `SourcePort` |
+| `TcpIp/Recv` | **本机**（socket 元组视角） | 原样 |
+| `TcpIp/Send` | 本机 | 原样 |
+| `UdpIp/Recv` | **对端**（报文方向视角） | **在采集源头翻转**，使 saddr 变成本机 |
+| `UdpIp/Send` | 本机 | 原样 |
 
-**不要自己判断方向**，直接用现成的派生属性：
+所以每条 `LogEntry` 都满足：`LocalAddress == SourceAddress`、`RemoteAddress == DestinationAddress`。
+直接用派生属性，别再自己按方向判断：
 
 ```csharp
-entry.RemoteAddress   // 对端 IP（string）
-entry.LocalAddress    // 本机 IP（string）
+entry.LocalAddress    // 本机 IP（恒等于 SourceAddress）
+entry.RemoteAddress   // 对端 IP（恒等于 DestinationAddress）
 entry.RemotePort / entry.LocalPort
-entry.IsReceive       // true = Recv
+entry.IsReceive       // true = Recv，仅表示方向
 ```
+
+⚠ 踩过的事故：曾按"Recv 时 saddr 是对端"归一化，结果微信的入向流量被判成
+"本机自己连自己"→ 落进"噪音"桶 → **真实计费流量被少算**。修好后同类异常归零，
+冒烟工具里保留了"噪音桶出现非回环流量就报警"的诊断。
 
 ## 5. 错误与生命周期
 
@@ -138,4 +150,6 @@ var stats = capture.Stats;
 
 | 日期 | 内容 |
 | :--- | :--- |
-| 12.11 | 修复 TCP Send 全丢（类型判断错误）；补 IPv6 四组事件；时间戳统一 UTC（不再信任 `TraceEvent.TimeStamp` 的 Kind）；新增 `Stats`/`LastError`/`ConnectionEvent`；状态机化 `Start/Stop`（可重入、可重启）；`app.manifest` 提权；新增 `SessionClock`（可单测）；新增 `ProcessNameCache`（进程名后补，避免按名字拆流）；真机验证：回环发 5 MB → 抓包统计 10.0 MB（收发各一次）、275 条事件 / 0 丢弃 / 0 解析失败 |
+| 12.11 | 修复 TCP Send 全丢（类型判断错误）；补 IPv6 四组事件；时间戳统一 UTC（不再信任 `TraceEvent.TimeStamp` 的 Kind）；新增 `Stats`/`LastError`/`ConnectionEvent`；状态机化 `Start/Stop`（可重入、可重启）；`app.manifest` 提权；新增 `SessionClock`（可单测）；新增 `ProcessNameCache`（进程名后补，避免按名字拆流）；真机验证：回环发 5 MB → 抓包统计 10.0 MB（收发各一次）、338 条事件 / 0 丢弃 / 0 解析失败 |
+| 12.11 | **修正地址语义**：内核的 `TcpIp/*` 是 socket 元组视角（saddr=本机），`UdpIp/Recv` 是报文视角（saddr=对端）。统一在源头归一化，对外恒为 "saddr=本机"。此前按"Recv 的 saddr 是对端"处理，导致入向真实流量被误判为噪音、计费少算 |
+| 12.11 | **移除重传采集**：`TcpIp/Retransmit` 不区分方向（saddr 可能是对端），硬按 Send 处理会把对端重传记到本机，宁缺毋滥 |

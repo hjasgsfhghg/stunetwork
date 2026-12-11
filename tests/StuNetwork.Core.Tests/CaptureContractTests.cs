@@ -15,27 +15,26 @@ public class CaptureContractTests
         => new(FixedTimestamp, $"TcpIp/{direction}", 1234, "test", "TCP", direction, source, sourcePort, destination, destinationPort, 100);
 
     [Fact]
-    public void Recv时源地址才是对端()
+    public void 源地址始终是本机_方向只表示收发()
     {
-        var entry = Entry("Recv", source: "103.4.13.33", destination: "10.141.46.5", sourcePort: 443, destinationPort: 6265);
+        // 真实事件长这样：TcpIp/Recv 的 saddr 仍是本机，daddr 才是对端
+        var receive = Entry("Recv", source: "10.141.46.5", destination: "103.4.13.33", sourcePort: 6265, destinationPort: 443);
 
-        Assert.True(entry.IsReceive);
-        Assert.Equal("103.4.13.33", entry.RemoteAddress);
-        Assert.Equal("10.141.46.5", entry.LocalAddress);
-        Assert.Equal(443, entry.RemotePort);
-        Assert.Equal(6265, entry.LocalPort);
+        Assert.True(receive.IsReceive);
+        Assert.Equal("10.141.46.5", receive.LocalAddress);
+        Assert.Equal("103.4.13.33", receive.RemoteAddress);
+        Assert.Equal(6265, receive.LocalPort);
+        Assert.Equal(443, receive.RemotePort);
     }
 
     [Fact]
-    public void Send时目的地址才是对端()
+    public void 发送方向也是同样的地址语义()
     {
-        var entry = Entry("Send", source: "10.141.46.5", destination: "103.4.13.33", sourcePort: 6265, destinationPort: 443);
+        var send = Entry("Send", source: "10.141.46.5", destination: "103.4.13.33", sourcePort: 6265, destinationPort: 443);
 
-        Assert.False(entry.IsReceive);
-        Assert.Equal("103.4.13.33", entry.RemoteAddress);
-        Assert.Equal("10.141.46.5", entry.LocalAddress);
-        Assert.Equal(443, entry.RemotePort);
-        Assert.Equal(6265, entry.LocalPort);
+        Assert.False(send.IsReceive);
+        Assert.Equal("10.141.46.5", send.LocalAddress);
+        Assert.Equal("103.4.13.33", send.RemoteAddress);
     }
 
     [Fact]

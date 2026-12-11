@@ -16,6 +16,7 @@ namespace StuNetwork.Core.Capture;
 /// <param name="DestinationAddress">ETW 报文的目的地址原样值。</param>
 /// <param name="DestinationPort">ETW 报文的目的端口原样值。</param>
 /// <param name="Bytes">本次事件的载荷字节数（不含 TCP/IP 头，也不是线上字节）。</param>
+/// <param name="ConnId">内核 TCP 连接 ID；UDP 或取不到时为 0。任务③用它区分“端口复用后的两条连接”。</param>
 public sealed record LogEntry
 (
     DateTimeOffset Timestamp,   // 事件时间（UTC）
@@ -28,23 +29,27 @@ public sealed record LogEntry
     int SourcePort,             // 源端口
     string DestinationAddress,  // 目标 IP
     int DestinationPort,        // 目标端口
-    int Bytes                   // 本次事件字节数
+    int Bytes,                  // 本次事件字节数
+    ulong ConnId = 0            // 内核连接 ID（TCP 才有）
 )
 {
     /// <summary>
-    /// true = 本机收（Recv）。ETW 的 Recv 事件里 saddr 才是“对端”，这是最容易踩的坑。
+    /// true = 本机收（Recv）。
+    /// ⚠ 方向只表示“这条数据是收还是发”，**不影响地址语义**：
+    /// ETW 内核网络事件的 saddr 恒为本机、daddr 恒为对端，收方向也一样。
+    /// 实测反例：TcpIp/Recv 的 saddr 是 172.29.30.130（本机），daddr 才是 20.50.88.245（对端）。
     /// </summary>
     public bool IsReceive => string.Equals(Direction, "Recv", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>对端地址：Recv 取 SourceAddress，Send 取 DestinationAddress。</summary>
-    public string RemoteAddress => IsReceive ? SourceAddress : DestinationAddress;
+    /// <summary>本机地址：恒等于 <see cref="SourceAddress"/>（与方向无关）。</summary>
+    public string LocalAddress => SourceAddress;
 
-    /// <summary>本机地址：与 <see cref="RemoteAddress"/> 相反。</summary>
-    public string LocalAddress => IsReceive ? DestinationAddress : SourceAddress;
-
-    /// <summary>对端端口。</summary>
-    public int RemotePort => IsReceive ? SourcePort : DestinationPort;
+    /// <summary>对端地址：恒等于 <see cref="DestinationAddress"/>。</summary>
+    public string RemoteAddress => DestinationAddress;
 
     /// <summary>本机端口。</summary>
-    public int LocalPort => IsReceive ? DestinationPort : SourcePort;
+    public int LocalPort => SourcePort;
+
+    /// <summary>对端端口。</summary>
+    public int RemotePort => DestinationPort;
 }

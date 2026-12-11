@@ -152,22 +152,21 @@ public class LinkClassifierTests
     }
 
     [Fact]
-    public void 从LogEntry分类时按方向取对端()
+    public void 从LogEntry分类时源地址是本机()
     {
         var endpoints = new LocalEndpointMap().Add(IPAddress.Parse("10.141.46.5"), isCampusNic: true);
         var classifier = Create(endpoints);
 
-        // Recv：saddr 是对端，本机在 daddr
+        // 实际事件：saddr 恒为本机，daddr 才是对端（收方向也一样）
         var receive = new LogEntry(
             DateTimeOffset.UtcNow, "TcpIp/Recv", 145888, "msedgewebview2", "TCP", "Recv",
-            SourceAddress: "103.4.13.33", SourcePort: 443,
-            DestinationAddress: "10.141.46.5", DestinationPort: 6265,
+            SourceAddress: "10.141.46.5", SourcePort: 6265,
+            DestinationAddress: "103.4.13.33", DestinationPort: 443,
             Bytes: 475);
 
         Assert.True(classifier.TryClassify(receive, out var receiveCategory));
         Assert.Equal(LinkCategory.CampusExternal, receiveCategory);
 
-        // Send：saddr 是本机，daddr 是对端
         var send = new LogEntry(
             DateTimeOffset.UtcNow, "TcpIp/Send", 150804, "chrome", "TCP", "Send",
             SourceAddress: "10.141.46.5", SourcePort: 6265,

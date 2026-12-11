@@ -11,12 +11,15 @@
 // --probe-mb 会先通过回环发一批“字节数已知”的流量，用来核对计数是否准确（不依赖外网）。
 
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using StuNetwork.Core.Capture;
 using StuNetwork.Core.Classification;
+using StuNetwork.Core.Flows;
 
 var seconds = 10;
 var probeMegabytes = 0;
+var suggestConfig = false;
 string? campusCidrPath = null;
 string? campusInternalCidrPath = null;
 
@@ -30,6 +33,9 @@ for (var i = 0; i < args.Length; i++)
         case "--probe-mb" when i + 1 < args.Length:
             probeMegabytes = int.Parse(args[++i]);
             break;
+        case "--suggest-config":
+            suggestConfig = true;
+            break;
         case "--cidr" when i + 1 < args.Length:
             campusCidrPath = args[++i];
             break;
@@ -38,9 +44,10 @@ for (var i = 0; i < args.Length; i++)
             break;
         case "-h":
         case "--help":
-            Console.WriteLine("用法: StuNetwork.Smoke [--seconds N] [--probe-mb N] [--cidr 公网段.txt] [--internal-cidr 内网段.txt]");
+            Console.WriteLine("用法: StuNetwork.Smoke [--seconds N] [--probe-mb N] [--suggest-config] [--cidr 公网段.txt] [--internal-cidr 内网段.txt]");
             Console.WriteLine("      不给 --cidr 时自动查找 config/campus.txt（找不到用 campus.example.txt）");
-            Console.WriteLine("      --probe-mb N 通过回环发 N MB 已知流量，核对字节计数");
+            Console.WriteLine("      --probe-mb N     通过回环发 N MB 已知流量，核对字节计数");
+            Console.WriteLine("      --suggest-config 只打印按本机地址/网关生成的网段草稿，不采集");
             return 0;
         default:
             Console.WriteLine($"未知参数: {args[i]}");
@@ -81,6 +88,12 @@ var campusInternalCidr = internalFile is null ? null : CidrTable.Load(internalFi
 var endpoints = LocalNetworkProbe.Snapshot(campusCidr, campusInternalCidr);
 var classifier = new LinkClassifier(campusCidr, campusInternalCidr, endpoints);
 
+if (suggestConfig)
+{
+    PrintConfigDraft(endpoints, campusCidr, campusInternalCidr);
+    return 0;
+}
+
 Console.WriteLine($"采集 {seconds} 秒……");
 Console.WriteLine($"  校园网公网段: {campusCidr.Count,3} 条  ← {Describe(campusFile, campusIsExample, "未找到配置文件")}");
 Console.WriteLine($"  校园网内网段: {campusInternalCidr?.Count ?? 0,3} 条  ← {Describe(internalFile, internalIsExample, "未找到配置文件")}");
@@ -94,13 +107,20 @@ var perProcess = new Dictionary<int, (string Name, long Bytes)>();
 
 var connections = 0;
 var unclassified = 0;
+var noiseAnomalies = 0;
 long receivedBytes = 0;
 long sentBytes = 0;
 long probeBytes = 0;
 var probePort = 0;
 
 await using var capture = new CaptureService();
-capture.ConnectionChanged += (_, _) => Interlocked.Increment(ref connections);
+var flows = new FlowAggregator(classifier);
+
+capture.ConnectionChanged += (_, connection) =>
+{
+    Interlocked.Increment(ref connections);
+    flows.CloseConnection(connection);   // FIN/RST 一到就归档，比等 60 秒超时准
+};
 capture.ErrorOccurred += (_, message) => Console.WriteLine($"[采集错误] {message}");
 
 try
@@ -136,10 +156,25 @@ using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds)))
                 probeBytes += entry.Bytes;
             }
 
+            flows.Accept(entry);
+
             if (!classifier.TryClassify(entry, out var category))
             {
                 unclassified++;
                 continue;
+            }
+
+            // 诊断：噪音桶里只应该有回环/组播/链路本地。出现别的地址，说明某个事件的
+            // saddr/daddr 方向与我们假设的不一致（真机上抓到过，正是它把真实流量算丢了）。
+            if (category == LinkCategory.Noise
+                && noiseAnomalies < 12
+                && !IsLoopbackLike(entry.LocalAddress)
+                && !IsLoopbackLike(entry.RemoteAddress))
+            {
+                noiseAnomalies++;
+                Console.WriteLine($"[异常·噪音里有真流量] {entry.EventName} {entry.Direction} " +
+                                  $"{entry.SourceAddress}:{entry.SourcePort}→{entry.DestinationAddress}:{entry.DestinationPort} " +
+                                  $"size={entry.Bytes} {entry.PName}({entry.PID})");
             }
 
             totals[category] = totals.GetValueOrDefault(category) + entry.Bytes;
@@ -188,6 +223,19 @@ Console.WriteLine($"  写入 {stats.Written} 条，丢弃 {stats.Dropped} 条，
 Console.WriteLine($"  连接事件 {connections} 个（TCP 建立/断开）");
 Console.WriteLine($"  最近错误: {stats.LastError ?? "无"}");
 
+var flowSnapshots = flows.Snapshot(DateTimeOffset.UtcNow);
+var flowStats = flows.Stats;
+
+Console.WriteLine();
+Console.WriteLine($"=== 流 Top 10（活跃 {flowSnapshots.Count} 条，已归档 {flowStats.Archived} 条） ===");
+foreach (var flow in flowSnapshots.OrderByDescending(f => f.PayloadBytes).Take(10))
+{
+    var label = $"{flow.ProcessName} {flow.Key.LocalAddress}:{flow.Key.LocalPort}→{flow.Key.RemoteAddress}:{flow.Key.RemotePort}";
+    Console.WriteLine($"  {flow.Category.DisplayName(),-18} {FormatBytes(flow.PayloadBytes),10}  {label}");
+}
+
+Console.WriteLine($"  流表: 喂入 {flowStats.Accepted} 条，归档 {flowStats.Archived} 条，容量淘汰 {flowStats.Evicted} 条，待落库 {flowStats.PendingCompleted} 条");
+
 if (probeMegabytes > 0)
 {
     Console.WriteLine();
@@ -220,6 +268,119 @@ if (campusCidr.Count == 0 || campusIsExample || internalIsExample)
 }
 
 return 0;
+
+// ================= 网段草稿 =================
+
+// 按“本机地址 + 缺省网关”推断候选网段：两者同属一个 /N 就说明该子网至少是 /N。
+// 但 /24 还是 /16 只有学校网络中心能确认，所以这里一律标注“需确认”。
+static void PrintConfigDraft(LocalEndpointMap endpoints, CidrTable campusCidr, CidrTable? campusInternalCidr)
+{
+    Console.WriteLine();
+    Console.WriteLine("=== 网段表草稿（按本机地址+网关推断，必须人工确认后才能用于计费） ===");
+    Console.WriteLine($"  当前公网段表: {campusCidr.Count} 条；内网段表: {campusInternalCidr?.Count ?? 0} 条");
+
+    var any = false;
+
+    foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+    {
+        if (nic.OperationalStatus != OperationalStatus.Up) continue;
+        if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+
+        List<IPAddress> hosts;
+        List<IPAddress> gateways = [];
+
+        try
+        {
+            hosts = nic.GetIPProperties().UnicastAddresses
+                .Select(item => item.Address)
+                .Where(address => address.AddressFamily == AddressFamily.InterNetwork && IpAddressUtil.IsPrivate(address))
+                .ToList();
+
+            gateways = nic.GetIPProperties().GatewayAddresses
+                .Select(item => item.Address)
+                .Where(address => address.AddressFamily == AddressFamily.InterNetwork)
+                .ToList();
+        }
+        catch
+        {
+            continue;   // 某些虚拟网卡读属性会抛异常
+        }
+
+        if (hosts.Count == 0) continue;
+
+        any = true;
+        Console.WriteLine();
+        Console.WriteLine($"  {nic.Name}");
+
+        foreach (var host in hosts)
+        {
+            Console.WriteLine($"    本机 {host,-16} → {SuggestRange(host, gateways)}");
+        }
+    }
+
+    if (!any)
+    {
+        Console.WriteLine();
+        Console.WriteLine("  本机没有私有 IPv4 地址（可能不在校园网内），无法生成草稿。");
+    }
+
+    Console.WriteLine();
+    Console.WriteLine("  做法：先复制 campus-internal.example.txt 为 campus-internal.txt，把上面的候选填进去；");
+    Console.WriteLine("        公网段 campus.txt 无法从本机推断，只能问网络中心或裁剪 china-operator-ip / APNIC AS4538。");
+}
+
+static string SuggestRange(IPAddress host, List<IPAddress> gateways)
+{
+    var bytes = host.GetAddressBytes();
+    var slash24 = $"{bytes[0]}.{bytes[1]}.{bytes[2]}.0/24";
+
+    foreach (var gateway in gateways)
+    {
+        var prefix = CommonPrefixLength(host, gateway);
+        if (prefix is < 8 or > 30) continue;
+
+        return $"{MaskToPrefix(bytes, prefix)}/{prefix}   （与网关 {gateway} 同段，需确认）";
+    }
+
+    return $"{slash24}   （无网关信息，先按 /24 猜，需确认）";
+}
+
+static int CommonPrefixLength(IPAddress left, IPAddress right)
+{
+    var a = left.GetAddressBytes();
+    var b = right.GetAddressBytes();
+    var bits = 0;
+
+    for (var i = 0; i < a.Length && i < b.Length; i++)
+    {
+        if (a[i] == b[i])
+        {
+            bits += 8;
+            continue;
+        }
+
+        var difference = a[i] ^ b[i];
+        for (var bit = 7; bit >= 0; bit--)
+        {
+            if (((difference >> bit) & 1) == 0) bits++;
+            else return bits;
+        }
+    }
+
+    return bits;
+}
+
+static string MaskToPrefix(byte[] address, int prefixLength)
+{
+    var bytes = (byte[])address.Clone();
+    var fullBytes = prefixLength / 8;
+    var restBits = prefixLength % 8;
+
+    if (restBits > 0) bytes[fullBytes] &= (byte)(0xFF << (8 - restBits));
+    for (var i = fullBytes + (restBits > 0 ? 1 : 0); i < bytes.Length; i++) bytes[i] = 0;
+
+    return new IPAddress(bytes).ToString();
+}
 
 // ================= 回环字节自检 =================
 
@@ -278,6 +439,11 @@ static void AccountProcess(Dictionary<int, (string Name, long Bytes)> map, LogEn
     var name = IsPlaceholder(known.Name) ? entry.PName : known.Name;
     map[entry.PID] = (name, known.Bytes + entry.Bytes);
 }
+
+static bool IsLoopbackLike(string address)
+    => address.StartsWith("127.", StringComparison.Ordinal)
+       || address == "::1"
+       || address.StartsWith("::ffff:127.", StringComparison.Ordinal);
 
 static bool IsPlaceholder(string name) => name.Length == 0 || name.StartsWith("PID ", StringComparison.Ordinal);
 

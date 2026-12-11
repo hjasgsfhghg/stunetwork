@@ -11,6 +11,7 @@ stunetwork.slnx                  仓库级解决方案（用这个打开/构建�
 src/StuNetwork.Core/             核心算法库（net10.0，不依赖 UI）
   Capture/                       任务①：ETW 采集
   Classification/                任务②：CIDR 匹配与四类链路判定
+  Flows/                         任务③：流表聚合与归档
 src/StuNetwork.APP/              WPF 界面（任务⑤）
 tests/StuNetwork.Core.Tests/     单元测试（xUnit）
 tools/StuNetwork.Smoke/          冒烟工具：采 N 秒真实流量并打印结果
@@ -68,6 +69,7 @@ WPF 界面：用管理员身份运行 `src/StuNetwork.APP/bin/Debug/net10.0-wind
 | [_docx/接口/README.md](_docx/接口/README.md) | 索引 + 全组通用约定（项目边界 / UTC / 热路径不抛异常 / 线程模型） |
 | [_docx/接口/Capture.md](_docx/接口/Capture.md) | 任务①：`ICaptureService`、`LogEntry` 字段与方向语义、错误与生命周期、已知限制 |
 | [_docx/接口/Classify.md](_docx/接口/Classify.md) | 任务②：四类判定优先级、`CidrTable` API 与文件格式、待拍板口径 |
+| [_docx/接口/Flow.md](_docx/接口/Flow.md) | 任务③：`FlowKey`、收/发/包数原始量、三种归档时机、容量与并发、已知限制 |
 
 ## 任务进度
 
@@ -75,7 +77,7 @@ WPF 界面：用管理员身份运行 `src/StuNetwork.APP/bin/Debug/net10.0-wind
 | :--- | :--- | :--- | :--- |
 | ① | ETW 采集 | ✅ 完成（含 IPv6、连接事件、统计与错误上报） | ✅ `Capture.md` |
 | ② | CIDR 匹配与分类 | ✅ 完成（Trie 最长前缀匹配 + 四类判定 + 单测） | ✅ `Classify.md` |
-| ③ | 流表聚合与计费 | ⬜ 待认领 | ⬜ |
+| ③ | 流表聚合与计费 | ✅ 完成（流表 + 三种归档 + 容量淘汰 + 单测） | ✅ `Flow.md` |
 | ④ | 持久化（SQLite） | ⬜ 待认领 | ⬜ |
 | ⑤ | WPF UI | ⬜ 待认领（当前是登录 demo） | ⬜ |
 

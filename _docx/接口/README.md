@@ -9,8 +9,8 @@
 | :--- | :--- | :--- | :--- | :--- |
 | ① 采集 | `StuNetwork.Core.Capture` | 同上 | [Capture.md](Capture.md) | ✅ 已交付 |
 | ② 分类 | `StuNetwork.Core.Classification` | 同上 | [Classify.md](Classify.md) | ✅ 已交付 |
-| ③ 流表聚合 | 待定 | 待定 | 待补（用本文第五节的模板） | ⬜ 进行中 |
-| ④ 持久化 | 待定 | 待定 | 待补 | ⬜ 进行中 |
+| ③ 流表聚合 | `StuNetwork.Core.Flows` | 同上 | [Flow.md](Flow.md) | ✅ 已交付 |
+| ④ 持久化 | 待定 | 待定 | 待补（用本文第五节的模板） | ⬜ 进行中 |
 | ⑤ UI | `StuNetwork.APP` | 同上 | 待补 | ⬜ 进行中 |
 
 抓包字段的原始样本与字段字典不在接口文档里，看 [_docx/ETW.md](../ETW.md)。
