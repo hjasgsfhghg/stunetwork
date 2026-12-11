@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/StuNetwork.Core/StuNetwork.Core.csproj" />
+  <Project Path="src/StuNetwork.APP/StuNetwork.APP.csproj" />
+  <Project Path="tests/StuNetwork.Core.Tests/StuNetwork.Core.Tests.csproj" />
+  <Project Path="tools/StuNetwork.Smoke/StuNetwork.Smoke.csproj" />
+</Solution>
