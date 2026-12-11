@@ -114,9 +114,20 @@ await foreach (var entry in capture.Logs.ReadAllAsync(ct))
 
 | 口径 | 当前默认 | 影响 |
 | :--- | :--- | :--- |
-| 校园网 CIDR 表来源 | 由调用方提供文件（`cernet.txt` / AS4538 自动提取 / 手工表） | 不提供就是空表，全部按“非校园网”算 |
+| 校园网 CIDR 表来源 | 调用方传文件；冒烟工具默认找 `config/campus.txt`，找不到回落到 `config/campus.example.txt`（示例，会告警） | 不提供就是空表，全部按“非校园网”算 |
 | 对端命中校园网 CIDR 算内网还是外网 | **内网（不计费）**，`TreatCampusCidrAsInternal = true` | 要改成“命中即计费”，把它设 `false` |
 | 代理/虚拟网卡（Clash TUN、VMware、vEthernet） | 按普通网卡处理；`198.18.0.0/15` 这类地址会落到“外网” | 会虚增计费流量，建议人工在 `LocalEndpointMap` 里点名 |
+
+### 网段表的落地约定
+
+```
+config/campus.example.txt           模板（进 git），RFC5737 占位地址 + 格式说明
+config/campus-internal.example.txt  模板（进 git），10.141.46.0/24（来自我们自己的抓包样本）
+config/campus.txt                   真表（.gitignore，人工填本校网段）
+config/campus-internal.txt          真表（.gitignore）
+```
+
+填数据的人只需要复制模板、改数字，不用读懂代码；`CidrTable` 的格式规则见第 5 节。
 
 ## 8. 已知限制（设计级，不是 bug）
 

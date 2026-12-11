@@ -14,6 +14,7 @@ src/StuNetwork.Core/             核心算法库（net10.0，不依赖 UI）
 src/StuNetwork.APP/              WPF 界面（任务⑤）
 tests/StuNetwork.Core.Tests/     单元测试（xUnit）
 tools/StuNetwork.Smoke/          冒烟工具：采 N 秒真实流量并打印结果
+config/                          网段表：*.example.txt 是模板，真文件 campus.txt 不进 git
 _docx/接口/                      接口文档（每个任务一份，组长要求）
 ```
 
@@ -33,12 +34,26 @@ dotnet test                       # 期望：全部通过
 ## 跑起来看看（需要管理员）
 
 ```powershell
-# 采 10 秒，按四类和进程打印（不带 CIDR 表时全部按“非校园网”算）
+# 采 10 秒，按四类和进程打印。不用带参数：工具会自动找 config/campus.txt
 dotnet run --project tools/StuNetwork.Smoke -- --seconds 10
 
-# 带上校园网 CIDR 表
-dotnet run --project tools/StuNetwork.Smoke -- --seconds 10 --cidr campus.txt --internal-cidr campus-internal.txt
+# 也可以显式指定表（例如临时试用别人给的表）
+dotnet run --project tools/StuNetwork.Smoke -- --seconds 10 --cidr 某人的表.txt --internal-cidr 内网段.txt
 ```
+
+## 填你们学校的网段（这一步必须人工做）
+
+程序无法自动猜出你校用了哪些地址段，所以分类前要先填表：
+
+```powershell
+cd config
+copy campus.example.txt campus.txt                    # 公网段：删掉示例行，填你校网段
+copy campus-internal.example.txt campus-internal.txt  # 内网段：校内私网（如 10.141.x）
+```
+
+- `campus.txt` / `campus-internal.txt` 已在 `.gitignore` 里，**不会提交**（真实网段属于本校信息，各人网络也不同）。
+- 只提交 `*.example.txt` 模板，新人 clone 下来照抄改数字即可。
+- 没填之前：表是空的，所有流量都会落进“非校园网-外网”，工具会打印“不具备计费意义”的警告。
 
 WPF 界面：用管理员身份运行 `src/StuNetwork.APP/bin/Debug/net10.0-windows/StuNetwork.APP.exe`
 （当前仍是登录页 demo，等任务⑤接上数据）。
