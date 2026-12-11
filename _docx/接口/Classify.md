@@ -32,6 +32,15 @@ category.DisplayName()   // 中文展示名，UI 直接用，别各写一套
 
 “本机网卡是不是校园网网卡”的判断顺序：显式网卡映射 → 本机地址是否落在校园网表/内网段 → `Options.UnknownNicIsCampus` 兜底（默认 `false`）。
 
+⚠ **判定粒度是“网卡”，不是“地址”**：一块网卡上只要有任意一个地址命中校园网段，这块网卡上的**所有**地址都算校园网网卡。
+原因很实际：校园网 IPv4 是 `172.29.0.0/16`，而同一块网卡上的 IPv6 是 `2001:250:...::/64`，
+按地址判会把 IPv6 判成非校园网，导致 IPv6 流量被错算到“非校园网-外网”。
+（`LocalNetworkProbe.ResolveIsCampusNic` 就是这个规则，可直接单测。）
+
+⚠ **别把 `192.168.0.0/16` 整段塞进内网段表**：很多学校内部站点用 192.168.x，
+但 `192.168/16` 同时被 VMware 的 VMnet1/VMnet8 占用，整段加进来会把虚拟网卡误判成校园网网卡。
+私网对端本来就走“内网”分支，不需要靠这张表。
+
 ## 4. 最小用法
 
 ### 4.1 手工指定网卡（推荐，最可控）
@@ -58,6 +67,7 @@ var category = classifier.Classify(
 
 ```csharp
 var endpoints = LocalNetworkProbe.Snapshot(campusCidr, campusInternal);
+// 判定粒度是网卡：某块网卡任意一个地址命中校园网段，整块网卡都算校园网（IPv6 因此能继承）
 // 想人工点名（比如 Clash 的 TUN 网卡不算校园网）：
 var endpoints2 = LocalNetworkProbe.Snapshot(campusCidr, campusInternal,
     adapter => adapter.Name.Contains("WLAN") ? true : null);   // 返回 null = 按 CIDR 自动判

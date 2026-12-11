@@ -76,6 +76,12 @@ public static class LocalNetworkProbe
             try { unicastAddresses = adapter.GetIPProperties().UnicastAddresses; }
             catch { continue; }   // 某些虚拟网卡在读属性时会抛异常，跳过即可
 
+            var isCampusNic = ResolveIsCampusNic(
+                unicastAddresses.Select(item => item.Address),
+                campusCidr,
+                campusInternalCidr,
+                manual);
+
             foreach (var item in unicastAddresses)
             {
                 var address = item.Address;
@@ -83,12 +89,39 @@ public static class LocalNetworkProbe
                 // 链路本地 IPv6 是噪音，不进映射，免得污染“本机地址”判定
                 if (address.AddressFamily == AddressFamily.InterNetworkV6 && address.IsIPv6LinkLocal) continue;
 
-                var isCampusNic = manual ?? (Matches(campusCidr, address) || Matches(campusInternalCidr, address));
                 map.Add(address, isCampusNic, adapter.Name);
             }
         }
 
         return map;
+    }
+
+    /// <summary>
+    /// 判定一块网卡是不是校园网网卡：**只要网卡上有任意一个地址落在校园网段里，整块网卡都算**。
+    /// “校园网”是网卡属性，不是地址属性——否则同一块网卡上的 IPv6 地址（如校园网 2001:250:...::/64）
+    /// 会被判成非校园网，IPv6 流量就被错算到“非校园网-外网”。
+    /// 抽成公开静态方法是为了能直接单测（读真实网卡的那层没法在单测里稳定复现）。
+    /// </summary>
+    /// <param name="addresses">这块网卡上的所有地址。</param>
+    /// <param name="campusCidr">校园网公网段表。</param>
+    /// <param name="campusInternalCidr">校园网内网段表。</param>
+    /// <param name="manualOverride">人工指定（true/false），null = 按 CIDR 自动判。</param>
+    public static bool ResolveIsCampusNic(
+        IEnumerable<IPAddress> addresses,
+        CidrTable? campusCidr,
+        CidrTable? campusInternalCidr,
+        bool? manualOverride = null)
+    {
+        ArgumentNullException.ThrowIfNull(addresses);
+
+        if (manualOverride is { } manual) return manual;
+
+        foreach (var address in addresses)
+        {
+            if (Matches(campusCidr, address) || Matches(campusInternalCidr, address)) return true;
+        }
+
+        return false;
     }
 
     private static bool Matches(CidrTable? table, IPAddress address)

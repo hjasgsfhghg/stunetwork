@@ -97,7 +97,7 @@ if (suggestConfig)
 Console.WriteLine($"采集 {seconds} 秒……");
 Console.WriteLine($"  校园网公网段: {campusCidr.Count,3} 条  ← {Describe(campusFile, campusIsExample, "未找到配置文件")}");
 Console.WriteLine($"  校园网内网段: {campusInternalCidr?.Count ?? 0,3} 条  ← {Describe(internalFile, internalIsExample, "未找到配置文件")}");
-Console.WriteLine($"  本机地址    : {endpoints.Count} 个，其中校园网网卡 {endpoints.Endpoints.Count(e => e.IsCampusNic)} 个");
+Console.WriteLine($"  本机地址    : {endpoints.Count} 个，其中属于校园网网卡的 {endpoints.Endpoints.Count(e => e.IsCampusNic)} 个");
 Console.WriteLine();
 
 var totals = new Dictionary<LinkCategory, long>();
@@ -164,12 +164,12 @@ using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds)))
                 continue;
             }
 
-            // 诊断：噪音桶里只应该有回环/组播/链路本地。出现别的地址，说明某个事件的
-            // saddr/daddr 方向与我们假设的不一致（真机上抓到过，正是它把真实流量算丢了）。
+            // 诊断：噪音桶里只应该有回环/组播/广播/链路本地这些“本来就该是噪音”的地址。
+            // 只有当两端都是真实单播地址、却仍被判成噪音时，才说明方向语义出了问题。
             if (category == LinkCategory.Noise
                 && noiseAnomalies < 12
-                && !IsLoopbackLike(entry.LocalAddress)
-                && !IsLoopbackLike(entry.RemoteAddress))
+                && !IsNoiseAddress(entry.LocalAddress)
+                && !IsNoiseAddress(entry.RemoteAddress))
             {
                 noiseAnomalies++;
                 Console.WriteLine($"[异常·噪音里有真流量] {entry.EventName} {entry.Direction} " +
@@ -440,10 +440,13 @@ static void AccountProcess(Dictionary<int, (string Name, long Bytes)> map, LogEn
     map[entry.PID] = (name, known.Bytes + entry.Bytes);
 }
 
-static bool IsLoopbackLike(string address)
-    => address.StartsWith("127.", StringComparison.Ordinal)
-       || address == "::1"
-       || address.StartsWith("::ffff:127.", StringComparison.Ordinal);
+static bool IsNoiseAddress(string address)
+{
+    if (!IPAddress.TryParse(address, out var parsed)) return false;
+
+    if (parsed.IsIPv4MappedToIPv6) parsed = parsed.MapToIPv4();
+    return IpAddressUtil.IsNoise(parsed);
+}
 
 static bool IsPlaceholder(string name) => name.Length == 0 || name.StartsWith("PID ", StringComparison.Ordinal);
 
