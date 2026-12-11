@@ -32,7 +32,7 @@ dotnet build stunetwork.slnx      # 期望：0 警告 0 错误
 dotnet test                       # 期望：全部通过
 ```
 
-## 跑起来看看（需要管理员）
+## 运行（需管理员权限）
 
 ```powershell
 # 采 10 秒，按四类和进程打印。不用带参数：工具会自动找 config/campus.txt
@@ -45,19 +45,19 @@ dotnet run --project tools/StuNetwork.Smoke -- --seconds 10 --probe-mb 5
 pwsh -NoProfile -ExecutionPolicy Bypass -File tools\verify-capture.ps1
 ```
 
-## 填你们学校的网段（这一步必须人工做）
+## 校园网网段配置
 
-程序无法自动猜出你校用了哪些地址段，所以分类前要先填表：
+四类链路判定依赖校园网 CIDR 表。地址段属于站点本地信息，无法自动探测，需要人工配置：
 
 ```powershell
 cd config
-copy campus.example.txt campus.txt                    # 公网段：删掉示例行，填你校网段
-copy campus-internal.example.txt campus-internal.txt  # 内网段：校内私网（如 10.141.x）
+copy campus.example.txt campus.txt                    # 公网段：替换示例行，填入本校网段
+copy campus-internal.example.txt campus-internal.txt  # 内网段：校内私网地址（如 10.141.x）
 ```
 
-- `campus.txt` / `campus-internal.txt` 已在 `.gitignore` 里，**不会提交**（真实网段属于本校信息，各人网络也不同）。
-- 只提交 `*.example.txt` 模板，新人 clone 下来照抄改数字即可。
-- 没填之前：表是空的，所有流量都会落进“非校园网-外网”，工具会打印“不具备计费意义”的警告。
+- `campus.txt` / `campus-internal.txt` 已在 `.gitignore` 中，不纳入版本控制（网段属于本地网络信息，各环境不同）。
+- 仓库只保留 `*.example.txt` 模板，新环境从模板复制后按实际网段修改即可。
+- 未配置时：表为空，全部流量按“非校园网-外网”统计，工具输出会提示“不具备计费意义”。
 
 ### 网段维护
 
@@ -67,10 +67,10 @@ pwsh -File tools/update-cidr.ps1 -Mode FetchCernet  # 拉 CERNET(AS4538) 前缀�
 pwsh -File tools/update-cidr.ps1 -Mode Write        # 重新生成 campus.txt（原文件备份为 .bak）
 ```
 
-建议每周跑一次 `-Mode Verify`（可挂到任务计划程序），退出码非 0 说明网段登记有变化或网络不通。
+`-Mode Verify` 建议每周执行一次（可由任务计划程序调度）；退出码非 0 表示网段登记有变化或网络不可达。
 
-WPF 界面：用管理员身份运行 `src/StuNetwork.APP/bin/Debug/net10.0-windows/StuNetwork.APP.exe`
-（当前仍是登录页 demo，等任务⑤接上数据）。
+WPF 界面：以管理员身份运行 `src/StuNetwork.APP/bin/Debug/net10.0-windows/StuNetwork.APP.exe`。
+界面当前仍是登录页示例，尚未接入采集与流表数据。
 
 ## 接口文档
 
@@ -94,4 +94,4 @@ WPF 界面：用管理员身份运行 `src/StuNetwork.APP/bin/Debug/net10.0-wind
 ## 已知限制
 
 见 [_docx/接口/Capture.md](_docx/接口/Capture.md) 第 8 节与 [_docx/接口/Classify.md](_docx/接口/Classify.md) 第 8 节。
-最要紧的两条：**代理（Clash）流量归属会丢失**、**校园网 CIDR 表必须人工填本校网段**。
+最要紧的两条：**代理（Clash）类流量的原始归属无法还原**、**校园网 CIDR 表需人工配置为本校网段**。
