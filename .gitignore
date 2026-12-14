@@ -9,6 +9,30 @@
 # 真实网段表不进仓库（各人网络不同，且属于本校网络信息），只提交 .example 模板
 config/campus.txt
 config/campus-internal.txt
+config/cernet.reference.txt
+config/*.bak
+
+# 运行期数据库与设置文件
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# 本地发布/打包产物
+dist/
+publish/
+artifacts/
+release/
+*.zip
+*.7z
+*.msi
+*.nupkg
+
+# 其它本地临时文件
+*.log
+*.tmp
+.idea/
 
 # 测试与覆盖率产物
 TestResults/

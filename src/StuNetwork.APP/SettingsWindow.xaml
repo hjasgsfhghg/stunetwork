@@ -1,0 +1,27 @@
+<Window x:Class="StuNetwork.APP.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="设置"
+        Width="380" Height="430"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="#F4F6F9">
+    <StackPanel Margin="22">
+        <TextBlock Text="显示列" FontSize="18" FontWeight="SemiBold" Foreground="#111827"/>
+        <TextBlock Text="进程列固定显示（用于分组和展开）。其余列可自由勾选。"
+                   Foreground="#6B7280" FontSize="12" Margin="0,6,0,14"
+                   TextWrapping="Wrap"/>
+
+        <CheckBox Content="PID" IsChecked="{Binding ShowPid}" Margin="0,5"/>
+        <CheckBox Content="类别" IsChecked="{Binding ShowCategory}" Margin="0,5"/>
+        <CheckBox Content="协议" IsChecked="{Binding ShowProtocol}" Margin="0,5"/>
+        <CheckBox Content="本机端口" IsChecked="{Binding ShowLocalPort}" Margin="0,5"/>
+        <CheckBox Content="对端" IsChecked="{Binding ShowRemote}" Margin="0,5"/>
+        <CheckBox Content="下行" IsChecked="{Binding ShowDown}" Margin="0,5"/>
+        <CheckBox Content="上行" IsChecked="{Binding ShowUp}" Margin="0,5"/>
+        <CheckBox Content="合计" IsChecked="{Binding ShowTotal}" Margin="0,5"/>
+
+        <Button Content="完成" Click="Close_Click" HorizontalAlignment="Right"
+                Margin="0,18,0,0" Padding="22,6" Cursor="Hand"/>
+    </StackPanel>
+</Window>

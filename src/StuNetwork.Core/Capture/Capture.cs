@@ -1,26 +1,92 @@
 using System.Net;
 using System.Threading.Channels;
-using Microsoft.Diagnostics.Tracing;
-using Microsoft.Diagnostics.Tracing.Parsers;
 using Microsoft.Diagnostics.Tracing.Parsers.Kernel;
+using Microsoft.Diagnostics.Tracing.Parsers;
 using Microsoft.Diagnostics.Tracing.Session;
+using Microsoft.Diagnostics.Tracing;
 
 namespace StuNetwork.Core.Capture;
 
-/// <summary>
-/// ETW 网络采集：只负责“把内核网络事件变成 LogEntry 丢进通道”。
-/// 不做聚合（③）、不做分类（②）、不落库（④），那些在各自模块里做。
-/// 线程模型：ETW 回调全部跑在一条专用后台线程上，通道是唯一出口。
-/// </summary>
+public sealed record LogEntry
+(
+    DateTimeOffset Timestamp,   // 事件时间（UTC）
+    string EventName,           // TcpIp/Recv、UdpIp/Send ...
+    int PID,                    // 进程 ID
+    string PName,               // 进程名
+    string Protocol,            // TCP / UDP
+    string Direction,           // Send / Recv
+    string SourceAddress,       // 源 IP
+    int SourcePort,             // 源端口
+    string DestinationAddress,  // 目标 IP
+    int DestinationPort,        // 目标端口
+    int Bytes,                  // 本次事件字节数
+    ulong ConnId = 0            // 内核连接 ID（TCP 才有）
+)
+{
+    public bool IsReceive => string.Equals(Direction, "Recv", StringComparison.OrdinalIgnoreCase);
+
+    public string LocalAddress => SourceAddress;
+
+    public string RemoteAddress => DestinationAddress;
+
+    public int LocalPort => SourcePort;
+
+    public int RemotePort => DestinationPort;
+}
+
+public readonly record struct CaptureStats(
+    bool Running,
+    long Written,
+    long Dropped,
+    long ParseErrors,
+    string? LastError);
+
+public interface ICaptureService : IAsyncDisposable
+{
+    bool IsRunning { get; }
+
+    ChannelReader<LogEntry> Logs { get; }
+
+    CaptureStats Stats { get; }
+
+    string? LastError { get; }
+
+    event EventHandler<string>? ErrorOccurred;
+
+    Task StartAsync(CancellationToken cancellationToken = default);
+
+    Task StopAsync();
+}
+
+public sealed class SessionClock
+{
+    private long _anchorUtcTicks;  // 0 = 还没锚定
+
+    public void Anchor(DateTimeOffset sessionStartUtc)
+        => Interlocked.Exchange(ref _anchorUtcTicks, sessionStartUtc.ToUniversalTime().UtcTicks);
+
+    public DateTimeOffset ToTimestamp(double relativeMilliseconds)
+    {
+        var anchor = Interlocked.Read(ref _anchorUtcTicks);
+        if (anchor == 0)
+        {
+            // 兜底：没锚定时按“现在”反推，保证第一条事件约等于当前时刻而不是 1970 年
+            var guess = DateTimeOffset.UtcNow.AddMilliseconds(-relativeMilliseconds).UtcTicks;
+            Interlocked.CompareExchange(ref _anchorUtcTicks, guess, 0);
+            anchor = Interlocked.Read(ref _anchorUtcTicks);
+        }
+
+        return new DateTimeOffset(anchor, TimeSpan.Zero).AddMilliseconds(relativeMilliseconds);
+    }
+}
+
 public sealed class CaptureService : ICaptureService
 {
-    /// <summary>ETW 会话名：全系统唯一，同名会话同时只能存在一个。</summary>
     private const string SessionName = "StuNetwork-KernelNetwork";
 
     private readonly Channel<LogEntry> _channel;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SessionClock _clock = new();
-    private readonly ProcessNameCache _processNames = new();
     private readonly int _capacity;
     private readonly int _bufferSizeMB;
 
@@ -35,11 +101,7 @@ public sealed class CaptureService : ICaptureService
     private long _parseErrors;
 
     public event EventHandler<string>? ErrorOccurred;
-    public event EventHandler<ConnectionEvent>? ConnectionChanged;
 
-    /// <summary>初始化通道和参数（不启动采集）。</summary>
-    /// <param name="capacity">通道容量。满了丢最旧的一条，容量越大越吃内存。</param>
-    /// <param name="bufferSizeMB">ETW 会话缓冲大小。高流量机器上加大它比加大容量更有效。</param>
     public CaptureService(int capacity = 100_000, int bufferSizeMB = 64)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
@@ -196,12 +258,6 @@ public sealed class CaptureService : ICaptureService
         kernel.UdpIpSend += data => Publish(data, "UDP", "Send", data.saddr, data.daddr, data.sport, data.dport, data.size);
         kernel.UdpIpRecvIPV6 += data => Publish(data, "UDP", "Recv", data.daddr, data.saddr, data.dport, data.sport, data.size);
         kernel.UdpIpSendIPV6 += data => Publish(data, "UDP", "Send", data.saddr, data.daddr, data.sport, data.dport, data.size);
-
-        // 连接生命周期：给任务③判断“流结束”用。不订阅也不影响收发统计。
-        kernel.TcpIpConnect += data => PublishConnection(data, established: true, data.saddr, data.daddr, data.sport, data.dport, data.connid);
-        kernel.TcpIpDisconnect += data => PublishConnection(data, established: false, data.saddr, data.daddr, data.sport, data.dport, data.connid);
-        kernel.TcpIpConnectIPV6 += data => PublishConnection(data, established: true, data.saddr, data.daddr, data.sport, data.dport, data.connid);
-        kernel.TcpIpDisconnectIPV6 += data => PublishConnection(data, established: false, data.saddr, data.daddr, data.sport, data.dport, data.connid);
     }
 
     private void ProcessLoop(TraceEventSession session)
@@ -255,7 +311,7 @@ public sealed class CaptureService : ICaptureService
                 _clock.ToTimestamp(data.TimeStampRelativeMSec),
                 data.EventName,
                 data.ProcessID,
-                ResolveProcessName(data),
+                data.ProcessName ?? string.Empty,
                 protocol,
                 direction,
                 source.ToString(),
@@ -270,38 +326,6 @@ public sealed class CaptureService : ICaptureService
         catch
         {
             // 单条事件解析失败不能终止整个采集线程，但必须计数，否则“少算流量”无从追查
-            Interlocked.Increment(ref _parseErrors);
-        }
-    }
-
-    private void PublishConnection(
-        TraceEvent data,
-        bool established,
-        IPAddress? source,
-        IPAddress? destination,
-        int sourcePort,
-        int destinationPort,
-        ulong connId)
-    {
-        var handler = ConnectionChanged;
-        if (handler is null) return;
-
-        try
-        {
-            handler(this, new ConnectionEvent(
-                _clock.ToTimestamp(data.TimeStampRelativeMSec),
-                data.ProcessID,
-                ResolveProcessName(data),
-                "TCP",
-                established,
-                source,
-                sourcePort,
-                destination,
-                destinationPort,
-                connId));
-        }
-        catch
-        {
             Interlocked.Increment(ref _parseErrors);
         }
     }
@@ -324,9 +348,6 @@ public sealed class CaptureService : ICaptureService
             Interlocked.Increment(ref _dropped);
         }
     }
-
-    private string ResolveProcessName(TraceEvent data)
-        => _processNames.Resolve(data.ProcessID, data.ProcessName);
 
     // ================= 残留会话清理 =================
 

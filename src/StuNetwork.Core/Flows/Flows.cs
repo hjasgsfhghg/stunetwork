@@ -3,15 +3,75 @@ using StuNetwork.Core.Classification;
 
 namespace StuNetwork.Core.Flows;
 
-/// <summary>
-/// 流表聚合器（任务③的核心）：把逐包记录聚合成"流"，按收/发/重传分别累加，
-/// 并在超时、断连、容量到顶时把流归档，交给任务④落库、任务⑤展示。
-///
-/// 线程模型：采集线程调 <see cref="Accept"/>，UI 线程调 <see cref="Snapshot"/> / <see cref="DrainCompleted"/>，
-/// 内部用一把锁保护。锁的粒度是"一次聚合"，10 万包/秒也扛得住（临界区只有几次自增）。
-///
-/// 计费口径不在本类里决定：这里只如实记 BytesIn / BytesOut / RetransmitBytes 三个量。
-/// </summary>
+public readonly record struct FlowKey(
+    int Pid,
+    string Protocol,
+    string LocalAddress,
+    int LocalPort,
+    string RemoteAddress,
+    int RemotePort,
+    ulong ConnId)
+{
+    public static FlowKey FromEntry(LogEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+
+        return new FlowKey(
+            entry.PID,
+            entry.Protocol,
+            entry.LocalAddress,
+            entry.LocalPort,
+            entry.RemoteAddress,
+            entry.RemotePort,
+            entry.ConnId);
+    }
+
+    public override string ToString()
+        => $"{Protocol} {LocalAddress}:{LocalPort} → {RemoteAddress}:{RemotePort} (PID {Pid}{(ConnId == 0 ? string.Empty : $", conn 0x{ConnId:X}")})";
+}
+
+public sealed record FlowSnapshot(
+    FlowKey Key,
+    LinkCategory Category,
+    string ProcessName,
+    long BytesIn,
+    long BytesOut,
+    long PacketsIn,
+    long PacketsOut,
+    DateTimeOffset FirstSeen,
+    DateTimeOffset LastSeen,
+    DateTimeOffset? ClosedAt)
+{
+    public long PayloadBytes => BytesIn + BytesOut;
+
+    public TimeSpan Duration => LastSeen - FirstSeen;
+
+    public bool IsClosed => ClosedAt is not null;
+
+    public bool IsBillable => Category.IsBillable();
+}
+
+public sealed class FlowTableOptions
+{
+    public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    public int MaxFlows { get; init; } = 20_000;
+
+    public int MaxCompleted { get; init; } = 10_000;
+
+    public int EvictBatch { get; init; } = 512;
+
+    public static FlowTableOptions Default { get; } = new();
+}
+
+public readonly record struct FlowTableStats(
+    long Accepted,
+    long Archived,
+    long Evicted,
+    long DroppedArchived,
+    int Active,
+    int PendingCompleted);
+
 public sealed class FlowAggregator
 {
     private sealed class FlowStat
@@ -47,24 +107,12 @@ public sealed class FlowAggregator
     private long _evicted;
     private long _droppedArchived;
 
-    /// <param name="classifier">任务②的分类器，用来给每条流定一次四类归属。</param>
-    /// <param name="options">容量与超时参数，不传用默认（60 秒空闲、2 万条上限）。</param>
     public FlowAggregator(LinkClassifier classifier, FlowTableOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(classifier);
 
         _classifier = classifier;
         _options = options ?? FlowTableOptions.Default;
-    }
-
-    public int ActiveCount
-    {
-        get { lock (_gate) return _active.Count; }
-    }
-
-    public int PendingCompletedCount
-    {
-        get { lock (_gate) return _completed.Count; }
     }
 
     public FlowTableStats Stats
@@ -80,9 +128,6 @@ public sealed class FlowAggregator
 
     // ================= 写入 =================
 
-    /// <summary>
-    /// 喂一条流量记录。这是热路径：只有哈希查找 + 几次加法。
-    /// </summary>
     public void Accept(LogEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -116,24 +161,6 @@ public sealed class FlowAggregator
         }
     }
 
-    /// <summary>TCP 断开：立即归档对应流（比等 60 秒超时准）。返回归档了几条（0 或 1）。</summary>
-    public int CloseConnection(ConnectionEvent connection)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-
-        var key = FlowKey.FromConnection(connection);
-
-        lock (_gate)
-        {
-            if (!_active.TryGetValue(key, out var stat)) return 0;
-
-            _active.Remove(key);
-            Archive(stat, connection.Timestamp);
-            return 1;
-        }
-    }
-
-    /// <summary>把空闲超过 <see cref="FlowTableOptions.IdleTimeout"/> 的流归档。返回归档条数。</summary>
     public int Sweep(DateTimeOffset now)
     {
         lock (_gate)
@@ -163,7 +190,6 @@ public sealed class FlowAggregator
 
     // ================= 读取 =================
 
-    /// <summary>当前所有活跃流的快照（先顺手扫一遍超时）。</summary>
     public IReadOnlyList<FlowSnapshot> Snapshot(DateTimeOffset now, bool sweepExpired = true)
     {
         if (sweepExpired) Sweep(now);
@@ -190,10 +216,8 @@ public sealed class FlowAggregator
         }
     }
 
-    /// <summary>用当前 UTC 时间取快照。</summary>
     public IReadOnlyList<FlowSnapshot> Snapshot() => Snapshot(DateTimeOffset.UtcNow);
 
-    /// <summary>取走所有已归档的流（④ 落库用）。取走即清空。</summary>
     public IReadOnlyList<FlowSnapshot> DrainCompleted()
     {
         lock (_gate)
@@ -203,20 +227,6 @@ public sealed class FlowAggregator
             var result = _completed.ToArray();
             _completed.Clear();
             return result;
-        }
-    }
-
-    /// <summary>清空所有状态（换表/重开采集时用），统计计数也一起归零。</summary>
-    public void Reset()
-    {
-        lock (_gate)
-        {
-            _active.Clear();
-            _completed.Clear();
-            _accepted = 0;
-            _archived = 0;
-            _evicted = 0;
-            _droppedArchived = 0;
         }
     }
 

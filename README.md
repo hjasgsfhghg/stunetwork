@@ -1,49 +1,55 @@
 # stunetwork
 
-基于 Windows 的**校园网流量监控 / 计费工具**：用 ETW 抓内核网络事件，按四类链路（校园网内网、校园网外网、非校园网外网、回环组播）分别统计与计费。
+基于 Windows 的**校园网流量监控 / 计费工具**：用 ETW 抓取内核网络事件，按四类链路（本地回环/组播、校园网内网、校园网外网、非校园网外网）统计流量，并提供按进程聚合的实时列表、历史记录查询和托盘运行能力。
 
 设计文档在 [_docx/设计.md](_docx/设计.md)，ETW 抓包字段字典在 [_docx/ETW.md](_docx/ETW.md)。
+
+## 功能概览
+
+- 基于 ETW 采集 IPv4/IPv6 的 TCP、UDP 收发事件，统一 UTC 时间戳。
+- 按校园网 CIDR 表、本机网卡归属做四类链路判定。
+- 按“PID + 协议 + 五元组 + ConnId”聚合流，按方向累计字节和包数。
+- SQLite 持久化，**按本地日期分库**：`yyyy-MM-dd.db`。
+- WPF 实时监控：按进程名聚合，行首可展开查看详细连接，行背景显示占当前活跃流量的百分比。
+- 历史记录页：按日期查询，同样按进程聚合，并显示占当日流量的百分比。
+- 设置窗口：自由选择 PID、类别、协议、本机端口、对端、下行、上行、合计等列的显示，设置自动保存。
+- 最小化/隐藏到托盘；托盘状态下停止界面刷新、清空界面列表并释放托管内存，采集与落库继续运行。
 
 ## 目录结构
 
 ```
-stunetwork.slnx                  仓库级解决方案（用这个打开/构建）
-src/StuNetwork.Core/             核心算法库（net10.0，不依赖 UI）
-  Capture/                       任务①：ETW 采集
-  Classification/                任务②：CIDR 匹配与四类链路判定
-  Flows/                         任务③：流表聚合与归档
-src/StuNetwork.APP/              WPF 界面（任务⑤）
-tests/StuNetwork.Core.Tests/     单元测试（xUnit）
-tools/StuNetwork.Smoke/          冒烟工具：采 N 秒真实流量并打印结果
-config/                          网段表：*.example.txt 是模板，真文件 campus.txt 不进 git
-_docx/接口/                      接口文档（每个任务一份，组长要求）
+src/StuNetwork.Core/                  核心库（net10.0，不依赖界面）
+  Capture/Capture.cs                  任务①：ETW 采集
+  Classification/Classification.cs    任务②：CIDR 匹配与四类判定
+  Flows/Flows.cs                      任务③：流表聚合与归档
+  Persistence/SqliteFlowStore.cs      任务④：按日 SQLite 持久化
+src/StuNetwork.APP/                   WPF 界面（任务⑤）
+  MainWindow.xaml / .cs               主窗口、实时/历史页、托盘
+  SettingsWindow.xaml / .cs           列显示设置窗口
+  Controls/ProcessTableView.xaml      进程聚合列表控件
+  ViewModels/                         MainViewModel、ProcessGroupRow、AppSettings 等
+config/                               网段表；*.example.txt 是模板，真实 campus.txt 不进 git
+_docx/另外一个接口/                   当前接口与调用方式文档
+_docx/接口/                           早期版本的接口文档（历史参考，部分 API 已废弃）
 ```
 
 ## 环境
 
-- Windows 10/11
-- .NET SDK 10（`dotnet --version` 应为 `10.x`）
+- Windows 10 / 11
+- .NET SDK 10（`global.json` 已锁定 10.0.100 / latestFeature）
 - **运行采集需要管理员权限**（ETW 内核事件），`src/StuNetwork.APP/app.manifest` 已声明 `requireAdministrator`。
 
-## 构建与测试
+## 构建与运行
 
 ```powershell
-dotnet build stunetwork.slnx      # 期望：0 警告 0 错误
-dotnet test                       # 期望：全部通过
+# 构建（Release）
+dotnet build src/StuNetwork.APP/StuNetwork.APP.csproj -c Release
+
+# 运行（需要管理员权限，会弹 UAC）
+src/StuNetwork.APP/bin/Release/net10.0-windows/StuNetwork.APP.exe
 ```
 
-## 运行（需管理员权限）
-
-```powershell
-# 采 10 秒，按四类和进程打印。不用带参数：工具会自动找 config/campus.txt
-dotnet run --project tools/StuNetwork.Smoke -- --seconds 10
-
-# 带字节自检：通过回环发 5 MB 已知流量，核对“抓到的字节数”准不准（不依赖外网）
-dotnet run --project tools/StuNetwork.Smoke -- --seconds 10 --probe-mb 5
-
-# 一键验证（自动提权、采 10 秒 + 5 MB 自检、结果写 %TEMP%\stunetwork-capture-verify.log）
-pwsh -NoProfile -ExecutionPolicy Bypass -File tools\verify-capture.ps1
-```
+当前仓库不再包含单独的单测工程和冒烟工具。历史版本中的 `tools/update-cidr.ps1`、`tools/verify-capture.ps1` 和冒烟工具已移出仓库。
 
 ## 校园网网段配置
 
@@ -51,47 +57,50 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File tools\verify-capture.ps1
 
 ```powershell
 cd config
-copy campus.example.txt campus.txt                    # 公网段：替换示例行，填入本校网段
-copy campus-internal.example.txt campus-internal.txt  # 内网段：校内私网地址（如 10.141.x）
+copy campus.example.txt campus.txt                    # 公网段
+copy campus-internal.example.txt campus-internal.txt  # 校内私网段
 ```
 
-- `campus.txt` / `campus-internal.txt` 已在 `.gitignore` 中，不纳入版本控制（网段属于本地网络信息，各环境不同）。
-- 仓库只保留 `*.example.txt` 模板，新环境从模板复制后按实际网段修改即可。
-- 未配置时：表为空，全部流量按“非校园网-外网”统计，工具输出会提示“不具备计费意义”。
+- `campus.txt` / `campus-internal.txt` 已在 `.gitignore` 中，不纳入版本控制。
+- 仓库只保留 `*.example.txt` 模板。
+- 未配置时表为空，全部流量会按“非校园网-外网”统计，界面底部会显示当前使用的是示例表。
+- 程序会从可执行文件目录和当前目录向上查找 `config` 下的这两个文件。
 
-### 网段维护
+## 数据位置
 
-```powershell
-pwsh -File tools/update-cidr.ps1 -Mode Verify       # 校验网段登记归属（走 APNIC RDAP）
-pwsh -File tools/update-cidr.ps1 -Mode FetchCernet  # 拉 CERNET(AS4538) 前缀作参考，不参与判定
-pwsh -File tools/update-cidr.ps1 -Mode Write        # 重新生成 campus.txt（原文件备份为 .bak）
-```
-
-`-Mode Verify` 建议每周执行一次（可由任务计划程序调度）；退出码非 0 表示网段登记有变化或网络不可达。
-
-WPF 界面：以管理员身份运行 `src/StuNetwork.APP/bin/Debug/net10.0-windows/StuNetwork.APP.exe`。
-界面当前仍是登录页示例，尚未接入采集与流表数据。
+- 历史数据库：`%LOCALAPPDATA%\StuNetwork\data\yyyy-MM-dd.db`
+- 界面设置：`%LOCALAPPDATA%\StuNetwork\settings.json`
+- 旧版本单文件数据库 `%LOCALAPPDATA%\StuNetwork\stunetwork.db` 不会自动迁移，仍保留在原位置。
+- 流的日期按 `ClosedAt`（没有则 `LastSeen`）的本地日期确定。
 
 ## 接口文档
 
 | 文档 | 内容 |
 | :--- | :--- |
-| [_docx/接口/README.md](_docx/接口/README.md) | 索引 + 全组通用约定（项目边界 / UTC / 热路径不抛异常 / 线程模型） |
-| [_docx/接口/Capture.md](_docx/接口/Capture.md) | 任务①：`ICaptureService`、`LogEntry` 字段与方向语义、错误与生命周期、已知限制 |
-| [_docx/接口/Classify.md](_docx/接口/Classify.md) | 任务②：四类判定优先级、`CidrTable` API 与文件格式、待拍板口径 |
-| [_docx/接口/Flow.md](_docx/接口/Flow.md) | 任务③：`FlowKey`、收/发/包数原始量、三种归档时机、容量与并发、已知限制 |
+| [_docx/另外一个接口/任务间接口与调用方式.md](_docx/另外一个接口/任务间接口与调用方式.md) | 任务一至任务五之间的接口与调用方式 |
+| [_docx/另外一个接口/任务一-采集.md](_docx/另外一个接口/任务一-采集.md) | 任务①：`CaptureService`、`LogEntry`、采集统计 |
+| [_docx/另外一个接口/任务二-分类.md](_docx/另外一个接口/任务二-分类.md) | 任务②：`CidrTable`、`LinkClassifier`、四类判定 |
+| [_docx/另外一个接口/任务三-流表.md](_docx/另外一个接口/任务三-流表.md) | 任务③：`FlowKey`、`FlowSnapshot`、`FlowAggregator` |
+| [_docx/另外一个接口/任务四-持久化.md](_docx/另外一个接口/任务四-持久化.md) | 任务④：`SqliteFlowStore`、按日分库与查询 |
+| [_docx/另外一个接口/任务五-界面.md](_docx/另外一个接口/任务五-界面.md) | 任务⑤：主窗口、ViewModel、托盘、设置与历史页 |
+
+> `_docx/接口/` 下的 `Capture.md`、`Classify.md`、`Flow.md` 是早期版本的历史文档，其中关于 `ConnectionEvent`、`ProcessNameCache`、`CloseConnection` 等内容已经不再对应当前代码。
 
 ## 任务进度
 
-| # | 任务 | 代码 | 接口文档 |
+| # | 任务 | 代码 | 文档 |
 | :--- | :--- | :--- | :--- |
-| ① | ETW 采集 | 完成（含 IPv6、连接事件、统计与错误上报） | 完成 `Capture.md` |
-| ② | CIDR 匹配与分类 | 完成（Trie 最长前缀匹配 + 四类判定 + 单测） | 完成 `Classify.md` |
-| ③ | 流表聚合与计费 | 完成（流表 + 三种归档 + 容量淘汰 + 单测） | 完成 `Flow.md` |
-| ④ | 持久化（SQLite） | 待认领 | 待补 |
-| ⑤ | WPF UI | 待认领（当前是登录 demo） | 待补 |
+| ① | ETW 采集 | 完成（IPv4/IPv6 TCP/UDP 收发、统计与错误上报；当前不采集 TCP 建连/断连事件） | 完成 `任务一-采集.md` |
+| ② | CIDR 匹配与分类 | 完成（Trie 最长前缀匹配 + 四类判定） | 完成 `任务二-分类.md` |
+| ③ | 流表聚合 | 完成（按 PID + 五元组 + ConnId 聚合，空闲超时/容量淘汰归档） | 完成 `任务三-流表.md` |
+| ④ | 持久化（SQLite） | 完成（按日分库、批量写入、按日查询） | 完成 `任务四-持久化.md` |
+| ⑤ | WPF UI | 完成（实时聚合、历史查询、列设置、托盘与内存释放） | 完成 `任务五-界面.md` |
 
-## 已知限制
+## 内存与已知限制
 
-见 [_docx/接口/Capture.md](_docx/接口/Capture.md) 第 8 节与 [_docx/接口/Classify.md](_docx/接口/Classify.md) 第 8 节。
-最要紧的两条：**代理（Clash）类流量的原始归属无法还原**、**校园网 CIDR 表需人工配置为本校网段**。
+- 托盘后内存不会完全回到启动值：采集、流表仍需要运行；当前实现在隐藏时停止界面刷新、清空界面列表并触发一次强制 GC。
+- 默认采集上限已调低：通道容量 20,000、ETW 缓冲 16 MB、活跃流 5,000、待落库 2,000；若出现较多丢弃，可适当调大。
+- 只持久化已归档的流；程序崩溃时仍在活跃表中的流不会落库。
+- 历史页加载某个日期时会把当天数据读入内存再聚合；数据量很大时可能占用较多内存。
+- **代理（Clash 等）流量的原始程序归属无法还原**：`app → 代理` 与 `代理 → 外网` 会显示为两条独立流量。
+- 校园网 CIDR 表需要人工配置为本校实际网段。

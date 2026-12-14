@@ -1,0 +1,144 @@
+<UserControl x:Class="StuNetwork.APP.Controls.ProcessTableView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Root">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <Style x:Key="RowProgressBar" TargetType="ProgressBar">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid>
+                            <Border x:Name="PART_Track" Background="Transparent"/>
+                            <Border x:Name="PART_Indicator" Background="#DBEAFE" HorizontalAlignment="Left"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="HeaderText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#6B7280"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="0,0,6,0"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+
+        <Style x:Key="CellText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="#111827"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="0,0,6,0"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E5E7EB" BorderThickness="0,0,0,1" Padding="8,8">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="进程" Width="180" Style="{StaticResource HeaderText}"/>
+                <TextBlock Text="PID" Width="56" Style="{StaticResource HeaderText}"
+                           Visibility="{Binding Settings.ShowPid, Converter={StaticResource BoolToVis}}"/>
+                <TextBlock Text="类别" Width="120" Style="{StaticResource HeaderText}"
+                           Visibility="{Binding Settings.ShowCategory, Converter={StaticResource BoolToVis}}"/>
+                <TextBlock Text="协议" Width="52" Style="{StaticResource HeaderText}"
+                           Visibility="{Binding Settings.ShowProtocol, Converter={StaticResource BoolToVis}}"/>
+                <TextBlock Text="本机端口" Width="70" Style="{StaticResource HeaderText}"
+                           Visibility="{Binding Settings.ShowLocalPort, Converter={StaticResource BoolToVis}}"/>
+                <TextBlock Text="对端" Width="170" Style="{StaticResource HeaderText}"
+                           Visibility="{Binding Settings.ShowRemote, Converter={StaticResource BoolToVis}}"/>
+                <TextBlock Text="下行" Width="82" Style="{StaticResource HeaderText}"
+                           Visibility="{Binding Settings.ShowDown, Converter={StaticResource BoolToVis}}"/>
+                <TextBlock Text="上行" Width="82" Style="{StaticResource HeaderText}"
+                           Visibility="{Binding Settings.ShowUp, Converter={StaticResource BoolToVis}}"/>
+                <TextBlock Text="合计" Width="82" Style="{StaticResource HeaderText}"
+                           Visibility="{Binding Settings.ShowTotal, Converter={StaticResource BoolToVis}}"/>
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding ItemsSource, ElementName=Root}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel>
+                            <Border Background="White" BorderBrush="#EDF1F5" BorderThickness="0,0,0,1">
+                                <Grid Height="34">
+                                    <ProgressBar Style="{StaticResource RowProgressBar}" Value="{Binding Percent, Mode=OneWay}"
+                                                 Maximum="100" IsHitTestVisible="False"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
+                                        <StackPanel Orientation="Horizontal" Width="180">
+                                            <Button Content="{Binding ExpandGlyph}" Command="{Binding ToggleCommand}"
+                                                    Width="22" Height="22" MinWidth="0" Padding="0" Margin="0"
+                                                    Background="Transparent" BorderThickness="0"
+                                                    Foreground="#4B5563" FontSize="12"
+                                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                                    Cursor="Hand" Focusable="False"/>
+                                            <TextBlock Text="{Binding ProcessName}" Width="158"
+                                                       Style="{StaticResource CellText}"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Pid}" Width="56" Style="{StaticResource CellText}"
+                                                   Visibility="{Binding DataContext.Settings.ShowPid, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                        <TextBlock Text="{Binding Category}" Width="120" Style="{StaticResource CellText}"
+                                                   Visibility="{Binding DataContext.Settings.ShowCategory, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                        <TextBlock Text="{Binding Protocol}" Width="52" Style="{StaticResource CellText}"
+                                                   Visibility="{Binding DataContext.Settings.ShowProtocol, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                        <TextBlock Text="{Binding LocalPort}" Width="70" Style="{StaticResource CellText}"
+                                                   Visibility="{Binding DataContext.Settings.ShowLocalPort, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                        <TextBlock Text="{Binding Remote}" Width="170" Style="{StaticResource CellText}"
+                                                   Visibility="{Binding DataContext.Settings.ShowRemote, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                        <TextBlock Text="{Binding Down}" Width="82" Style="{StaticResource CellText}"
+                                                   Visibility="{Binding DataContext.Settings.ShowDown, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                        <TextBlock Text="{Binding Up}" Width="82" Style="{StaticResource CellText}"
+                                                   Visibility="{Binding DataContext.Settings.ShowUp, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                        <TextBlock Text="{Binding Total}" Width="82" Style="{StaticResource CellText}"
+                                                   Visibility="{Binding DataContext.Settings.ShowTotal, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <ItemsControl ItemsSource="{Binding Children}"
+                                          Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#F7FAFF" BorderBrush="#EDF1F5" BorderThickness="0,0,0,1">
+                                            <Grid Height="30">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
+                                                    <TextBlock Text="{Binding ProcessName}" Width="180" Padding="22,0,6,0"
+                                                               Style="{StaticResource CellText}"/>
+                                                    <TextBlock Text="{Binding Pid}" Width="56" Style="{StaticResource CellText}"
+                                                               Visibility="{Binding DataContext.Settings.ShowPid, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                                    <TextBlock Text="{Binding Category}" Width="120" Style="{StaticResource CellText}"
+                                                               Visibility="{Binding DataContext.Settings.ShowCategory, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                                    <TextBlock Text="{Binding Protocol}" Width="52" Style="{StaticResource CellText}"
+                                                               Visibility="{Binding DataContext.Settings.ShowProtocol, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                                    <TextBlock Text="{Binding LocalPort}" Width="70" Style="{StaticResource CellText}"
+                                                               Visibility="{Binding DataContext.Settings.ShowLocalPort, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                                    <TextBlock Text="{Binding Remote}" Width="170" Style="{StaticResource CellText}"
+                                                               Visibility="{Binding DataContext.Settings.ShowRemote, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                                    <TextBlock Text="{Binding Down}" Width="82" Style="{StaticResource CellText}"
+                                                               Visibility="{Binding DataContext.Settings.ShowDown, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                                    <TextBlock Text="{Binding Up}" Width="82" Style="{StaticResource CellText}"
+                                                               Visibility="{Binding DataContext.Settings.ShowUp, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                                    <TextBlock Text="{Binding Total}" Width="82" Style="{StaticResource CellText}"
+                                                               Visibility="{Binding DataContext.Settings.ShowTotal, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </Grid>
+</UserControl>
