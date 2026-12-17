@@ -318,12 +318,23 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         try
         {
             await _store.SaveAsync(_pendingSave).ConfigureAwait(false);
+            // ✅仅写入成功才清空队列；失败保留，等待下一个2s周期重试
             _pendingSave.Clear();
             _persistError = null;
         }
         catch (Exception ex)
         {
             _persistError = ex.Message;
+
+            // 保护：数据库持续失败时，限制队列最大长度，防止内存无限上涨
+            if (_pendingSave.Count > 5000)
+            {
+                int dropAmount = _pendingSave.Count - 2000;
+                for (int i = 0; i < dropAmount; i++)
+                {
+                    _pendingSave.RemoveAt(0);
+                }
+            }
         }
     }
 
@@ -477,7 +488,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             var campusInternal = LoadTable("campus-internal.txt", "campus-internal.example.txt", out var internalNote);
             var endpoints = LocalNetworkProbe.Snapshot(campus, campusInternal);
 
-            summary = $"公网段 {campusNote}  ·  内网段 {internalNote}";
+            summary = $"公网段 {campusNote}  · 内网段 {internalNote}";
             return new LinkClassifier(campus, campusInternal, endpoints);
         }
         catch (Exception ex)
