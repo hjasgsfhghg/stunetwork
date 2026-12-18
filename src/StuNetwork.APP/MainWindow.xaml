@@ -105,19 +105,19 @@
                         </Border>
                         <Border Style="{StaticResource CardStyle}" Margin="0,0,8,0">
                             <StackPanel>
-                                <TextBlock Text="校园网网卡-内网" Style="{StaticResource MetricTitle}"/>
+                                <TextBlock Text="校园网网卡‑内网" Style="{StaticResource MetricTitle}"/>
                                 <TextBlock Text="{Binding CampusInternalText}" Style="{StaticResource MetricValue}"/>
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource CardStyle}" Margin="0,0,8,0">
                             <StackPanel>
-                                <TextBlock Text="校园网网卡-外网" Style="{StaticResource MetricTitle}"/>
+                                <TextBlock Text="校园网网卡‑外网" Style="{StaticResource MetricTitle}"/>
                                 <TextBlock Text="{Binding CampusExternalText}" Style="{StaticResource MetricValue}"/>
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel>
-                                <TextBlock Text="非校园网网卡-外网" Style="{StaticResource MetricTitle}"/>
+                                <TextBlock Text="非校园网网卡‑外网" Style="{StaticResource MetricTitle}"/>
                                 <TextBlock Text="{Binding NonCampusExternalText}" Style="{StaticResource MetricValue}"/>
                             </StackPanel>
                         </Border>

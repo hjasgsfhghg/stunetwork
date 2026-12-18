@@ -105,10 +105,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _timer.Tick += (_, _) =>
         {
             try { Refresh(); }
-            catch { /* 界面刷新失败不影响采集 */ }
+            catch { /* 界面刷新失败不影响采集，后续P1-#2改成带日志 */ }
         };
 
-        FooterText = $"{configSummary}  ·  {dataDirectory}";
+        FooterText = configSummary + "  ·  " + dataDirectory;
     }
 
     public async Task InitializeAsync()
@@ -126,7 +126,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         try { Refresh(); }
-        catch { }
+        catch { /* P1-#2 待优化：空catch */ }
 
         await RefreshHistoryDatesAsync();
     }
@@ -187,7 +187,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         try { Refresh(); }
-        catch { }
+        catch { /* P1-#2 待优化：空catch */ }
 
         if (_running) _timer.Start();
     }
@@ -230,7 +230,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         try { Refresh(); }
-        catch { }
+        catch { /* P1-#2 待优化：空catch */ }
     }
 
     private async Task StopCaptureAsync()
@@ -244,13 +244,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _loopCts = null;
         if (cts is not null)
         {
-            try { cts.Cancel(); } catch { }
+            try { cts.Cancel(); } catch { /* P1-#2 待优化：空catch */ }
         }
 
         await _capture.StopAsync();
 
-        try { if (_consumerTask is not null) await _consumerTask; } catch { }
-        try { if (_persistTask is not null) await _persistTask; } catch { }
+        try { if (_consumerTask is not null) await _consumerTask; } catch { /* P1-#2 待优化：空catch */ }
+        try { if (_persistTask is not null) await _persistTask; } catch { /* P1-#2 待优化：空catch */ }
 
         _consumerTask = null;
         _persistTask = null;
@@ -262,7 +262,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         StatusText = BuildStatusText();
 
         try { Refresh(); }
-        catch { }
+        catch { /* P1-#2 待优化：空catch */ }
     }
 
     private async Task ConsumeAsync(CancellationToken cancellationToken)
@@ -359,8 +359,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
             LiveGroups.Clear();
             foreach (var group in snapshot
-                         .GroupBy(GetProcessKey, StringComparer.OrdinalIgnoreCase)
-                         .OrderByDescending(g => g.Sum(f => f.PayloadBytes)))
+                            .GroupBy(GetProcessKey, StringComparer.OrdinalIgnoreCase)
+                            .OrderByDescending(g => g.Sum(f => f.PayloadBytes)))
             {
                 var flows = group.ToList();
                 var row = new ProcessGroupRow(group.Key, flows, totalActive, _expandedLive.Contains(group.Key));
@@ -437,8 +437,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
             HistoryGroups.Clear();
             foreach (var group in flows
-                         .GroupBy(GetProcessKey, StringComparer.OrdinalIgnoreCase)
-                         .OrderByDescending(g => g.Sum(f => f.PayloadBytes)))
+                            .GroupBy(GetProcessKey, StringComparer.OrdinalIgnoreCase)
+                            .OrderByDescending(g => g.Sum(f => f.PayloadBytes)))
             {
                 var list = group.ToList();
                 var row = new ProcessGroupRow(group.Key, list, total, _expandedHistory.Contains(group.Key));
@@ -489,6 +489,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             var endpoints = LocalNetworkProbe.Snapshot(campus, campusInternal);
 
             summary = $"公网段 {campusNote}  · 内网段 {internalNote}";
+            // ========== 新增：判断是否加载示例配置，追加警告文字 ==========
+            bool usingExample = campusNote.Contains("（示例）") || internalNote.Contains("（示例）");
+            if (usingExample)
+            {
+                summary += " ⚠️ 正在使用示例网段，流量分类判定不准，请复制example文件并修改为本校真实网段";
+            }
+            // ============================================================
             return new LinkClassifier(campus, campusInternal, endpoints);
         }
         catch (Exception ex)
