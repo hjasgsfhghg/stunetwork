@@ -100,7 +100,7 @@ public sealed class FlowAggregator
     private readonly Dictionary<FlowKey, FlowStat> _active = [];
     private readonly Queue<FlowSnapshot> _completed = new();
     private readonly FlowTableOptions _options;
-    private readonly LinkClassifier _classifier;
+    private LinkClassifier _classifier; // 去掉readonly，支持替换
 
     private long _accepted;
     private long _archived;
@@ -113,6 +113,18 @@ public sealed class FlowAggregator
 
         _classifier = classifier;
         _options = options ?? FlowTableOptions.Default;
+    }
+
+    /// <summary>
+    /// 【新增】热重载网段分类器，仅后续新建流使用新规则；已经存在的流分类保持不变
+    /// </summary>
+    public void ReplaceClassifier(LinkClassifier classifier)
+    {
+        ArgumentNullException.ThrowIfNull(classifier);
+        lock (_gate)
+        {
+            _classifier = classifier;
+        }
     }
 
     public FlowTableStats Stats

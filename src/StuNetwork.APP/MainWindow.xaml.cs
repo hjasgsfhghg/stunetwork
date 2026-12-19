@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using StuNetwork.APP.ViewModels;
+using System.Linq;
+using System.Drawing;
 
 namespace StuNetwork.APP;
 
@@ -26,7 +28,7 @@ public partial class MainWindow : Window
 
         _trayIcon = new System.Windows.Forms.NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Application,
+            Icon = SystemIcons.Application,
             Text = "StuNetwork 流量监控",
             ContextMenuStrip = _trayMenu,
             Visible = false
@@ -60,6 +62,26 @@ public partial class MainWindow : Window
         _viewModel.SaveSettings();
     }
 
+    private void OpenCidrConfig_Click(object sender, RoutedEventArgs e)
+    {
+        var cfgVm = new CidrConfigViewModel();
+        cfgVm.AfterSaveReloadRule = () =>
+        {
+            _viewModel.ReloadClassifier();
+        };
+        cfgVm.CloseAction = () =>
+        {
+            this.Dispatcher.Invoke(() =>
+            {
+                var win = this.OwnedWindows.OfType<CidrConfigWindow>().FirstOrDefault();
+                win?.Close();
+            });
+        };
+        var win = new CidrConfigWindow(cfgVm);
+        win.Owner = this;
+        win.ShowDialog();
+    }
+
     private void HideToTray_Click(object sender, RoutedEventArgs e) => HideToTray();
 
     private void HideToTray()
@@ -81,8 +103,8 @@ public partial class MainWindow : Window
 
     private void CloseFromTray()
     {
-        _trayIcon.Visible = false;
-        Close();
+        _shutdownRequested = true;
+        _ = ShutdownAsync();
     }
 
     protected override void OnClosing(CancelEventArgs e)

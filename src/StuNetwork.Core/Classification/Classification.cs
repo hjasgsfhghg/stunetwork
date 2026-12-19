@@ -111,7 +111,7 @@ public readonly struct CidrRange : IEquatable<CidrRange>
 
         address = Normalize(address);
         var bits = BitCountOf(address);
-        if (bits == 0) return false;                                  // 非 IPv4/IPv6
+        if (bits == 0) return false;                 // 非 IPv4/IPv6
         if (prefixLength < 0 || prefixLength > bits) return false;
 
         range = new CidrRange(address, prefixLength);
@@ -513,6 +513,41 @@ public static class LocalNetworkProbe
 
 public sealed class LinkClassifier
 {
+    // ============ 新增：全局静态实例，给热重载使用 ============
+    public static LinkClassifier? Instance { get; private set; }
+
+    /// <summary>
+    /// 校验CIDR字符串是否合法（给网段配置弹窗调用）
+    /// </summary>
+    public static bool TryParseCidr(string cidrText, out CidrRange range)
+    {
+        range = default;
+        if (string.IsNullOrWhiteSpace(cidrText))
+            return false;
+        return CidrRange.TryParse(cidrText, out range);
+    }
+
+    /// <summary>
+    /// 热加载网段文件，重新构建分类器实例，替换 Instance
+    /// </summary>
+    public static void ReloadCidrFiles(string campusPath = "campus.txt", string campusInternalPath = "campus-internal.txt")
+    {
+        CidrTable campusTable;
+        CidrTable? internalTable = null;
+
+        if (File.Exists(campusPath))
+            campusTable = CidrTable.Load(campusPath);
+        else
+            campusTable = new CidrTable();
+
+        if (File.Exists(campusInternalPath))
+            internalTable = CidrTable.Load(campusInternalPath);
+
+        var localMap = LocalNetworkProbe.Snapshot(campusTable, internalTable);
+        Instance = new LinkClassifier(campusTable, internalTable, localMap);
+    }
+    // ==========================================================
+
     private readonly CidrTable _campusCidr;
     private readonly CidrTable? _campusInternalCidr;
     private readonly LocalEndpointMap _localEndpoints;
@@ -577,9 +612,9 @@ public sealed class LinkClassifier
 
     private bool IsInternalPeer(IPAddress remoteAddress)
     {
-        if (IpAddressUtil.IsPrivate(remoteAddress)) return true;                                  // 私网一律算内网
+        if (IpAddressUtil.IsPrivate(remoteAddress)) return true;                      // 私网一律算内网
         if (_campusInternalCidr is not null && _campusInternalCidr.Contains(remoteAddress)) return true;
-        return _options.TreatCampusCidrAsInternal && _campusCidr.Contains(remoteAddress);          // 校内公网段
+        return _options.TreatCampusCidrAsInternal && _campusCidr.Contains(remoteAddress);   // 校内公网段
     }
 
     private static IPAddress Normalize(IPAddress address)

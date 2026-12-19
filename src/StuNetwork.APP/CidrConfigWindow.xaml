@@ -1,0 +1,41 @@
+<Window x:Class="StuNetwork.APP.CidrConfigWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sys="clr-namespace:System;assembly=mscorlib"
+        Title="网段配置编辑器" Height="480" Width="700"
+        WindowStartupLocation="CenterOwner">
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Orientation="Horizontal" Margin="0 0 0 8">
+            <Button Content="新增网段" Command="{Binding AddItemCommand}" Margin="0 0 8 0"/>
+            <Button Content="删除选中" Command="{Binding RemoveSelectedCommand}" Margin="0 0 8 0"/>
+            <Button Content="加载汕大默认网段" Command="{Binding LoadStuDefaultCommand}" Margin="0 0 8 0"/>
+            <TextBlock Text="{Binding ErrorMsg}" Foreground="Red" VerticalAlignment="Center"/>
+        </StackPanel>
+
+        <DataGrid ItemsSource="{Binding CidrList}" SelectedItem="{Binding SelectedItem}"
+                  AutoGenerateColumns="False" Grid.Row="1" CanUserAddRows="False">
+            <DataGrid.Columns>
+                <DataGridComboBoxColumn Header="网段类型" SelectedValueBinding="{Binding Kind}" Width="140">
+                    <DataGridComboBoxColumn.ItemsSource>
+                        <x:Array Type="{x:Type sys:String}">
+                            <sys:String>校园内网</sys:String>
+                            <sys:String>校园外网</sys:String>
+                        </x:Array>
+                    </DataGridComboBoxColumn.ItemsSource>
+                </DataGridComboBoxColumn>
+                <DataGridTextColumn Header="CIDR(例:172.29.0.0/16)" Binding="{Binding CidrText}" Width="*"/>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0 10 0 0" Grid.Row="2">
+            <Button Content="保存并应用" Command="{Binding SaveCommand}" Width="100" Margin="0 0 10 0"/>
+            <Button Content="取消" Command="{Binding CancelCommand}" Width="100"/>
+        </StackPanel>
+    </Grid>
+</Window>

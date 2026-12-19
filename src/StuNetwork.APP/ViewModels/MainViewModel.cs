@@ -16,7 +16,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private const string DateFormat = "yyyy-MM-dd";
 
     private readonly CaptureService _capture = new(capacity: 20_000, bufferSizeMB: 16);
-    private readonly LinkClassifier _classifier;
+    private LinkClassifier _classifier;
     private readonly FlowAggregator _flows;
     private readonly SqliteFlowStore _store;
     private readonly DispatcherTimer _timer;
@@ -83,7 +83,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public MainViewModel()
     {
-        _classifier = LoadClassifier(out var configSummary);
+        // 加载网段配置，初始化全局单例
+        var configSummary = LoadClassifierAndInitInstance();
+        _classifier = LinkClassifier.Instance!;
+
         _flows = new FlowAggregator(_classifier, new FlowTableOptions
         {
             MaxFlows = 5_000,
@@ -109,6 +112,32 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         };
 
         FooterText = configSummary + "  ·  " + dataDirectory;
+    }
+
+    /// <summary>
+    /// 【拓展加分功能】重新加载网段配置、刷新全局单例，配置窗口保存后调用这个
+    /// </summary>
+    public void ReloadClassifier()
+    {
+        var configSummary = LoadClassifierAndInitInstance();
+        _classifier = LinkClassifier.Instance!;
+        _flows.ReplaceClassifier(_classifier);
+        FooterText = configSummary + "  ·  " + Path.GetDirectoryName(_settingsPath);
+    }
+
+    // 新增：按钮绑定的RelayCommand
+    [RelayCommand]
+    private void ReloadCampusRule()
+    {
+        try
+        {
+            ReloadClassifier();
+            StatusText = "网段规则重载成功";
+        }
+        catch (Exception ex)
+        {
+            StatusText = "网段规则重载失败：" + ex.Message;
+        }
     }
 
     public async Task InitializeAsync()
@@ -359,8 +388,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
             LiveGroups.Clear();
             foreach (var group in snapshot
-                            .GroupBy(GetProcessKey, StringComparer.OrdinalIgnoreCase)
-                            .OrderByDescending(g => g.Sum(f => f.PayloadBytes)))
+                .GroupBy(GetProcessKey, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(g => g.Sum(f => f.PayloadBytes)))
             {
                 var flows = group.ToList();
                 var row = new ProcessGroupRow(group.Key, flows, totalActive, _expandedLive.Contains(group.Key));
@@ -437,8 +466,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
             HistoryGroups.Clear();
             foreach (var group in flows
-                            .GroupBy(GetProcessKey, StringComparer.OrdinalIgnoreCase)
-                            .OrderByDescending(g => g.Sum(f => f.PayloadBytes)))
+                .GroupBy(GetProcessKey, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(g => g.Sum(f => f.PayloadBytes)))
             {
                 var list = group.ToList();
                 var row = new ProcessGroupRow(group.Key, list, total, _expandedHistory.Contains(group.Key));
@@ -480,49 +509,33 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private static string GetProcessKey(FlowSnapshot flow)
         => string.IsNullOrWhiteSpace(flow.ProcessName) ? $"PID {flow.Key.Pid}" : flow.ProcessName;
 
-    private static LinkClassifier LoadClassifier(out string summary)
+    /// <summary>
+    /// 加载网段、调用Core里的ReloadCidrFiles初始化单例，返回底部状态栏摘要文字
+    /// </summary>
+    private static string LoadClassifierAndInitInstance()
     {
         try
         {
-            var campus = LoadTable("campus.txt", "campus.example.txt", out var campusNote);
-            var campusInternal = LoadTable("campus-internal.txt", "campus-internal.example.txt", out var internalNote);
-            var endpoints = LocalNetworkProbe.Snapshot(campus, campusInternal);
+            var campusPath = FindConfig("campus.txt");
+            var campusInternalPath = FindConfig("campus-internal.txt");
+            LinkClassifier.ReloadCidrFiles(campusPath, campusInternalPath);
 
-            summary = $"公网段 {campusNote}  · 内网段 {internalNote}";
-            // ========== 新增：判断是否加载示例配置，追加警告文字 ==========
-            bool usingExample = campusNote.Contains("（示例）") || internalNote.Contains("（示例）");
+            string noteCampus = campusPath ?? "使用示例网段";
+            string noteInternal = campusInternalPath ?? "使用示例网段";
+            string summary = $"公网段 {noteCampus}  · 内网段 {noteInternal}";
+
+            bool usingExample = campusPath is null || campusInternalPath is null;
             if (usingExample)
             {
                 summary += " ⚠️ 正在使用示例网段，流量分类判定不准，请复制example文件并修改为本校真实网段";
             }
-            // ============================================================
-            return new LinkClassifier(campus, campusInternal, endpoints);
+            return summary;
         }
         catch (Exception ex)
         {
-            summary = "配置加载失败: " + ex.Message;
-            return new LinkClassifier(new CidrTable());
+            LinkClassifier.ReloadCidrFiles(null, null);
+            return "配置加载失败: " + ex.Message;
         }
-    }
-
-    private static CidrTable LoadTable(string realName, string exampleName, out string note)
-    {
-        var path = FindConfig(realName);
-        if (path is not null)
-        {
-            note = Path.GetFileName(path);
-            return CidrTable.Load(path);
-        }
-
-        var example = FindConfig(exampleName);
-        if (example is not null)
-        {
-            note = Path.GetFileName(example) + "（示例）";
-            return CidrTable.Load(example);
-        }
-
-        note = $"未找到 {realName}";
-        return new CidrTable();
     }
 
     private static string? FindConfig(string fileName)

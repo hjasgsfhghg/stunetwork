@@ -54,6 +54,11 @@
                         Padding="18,7" FontWeight="SemiBold" Cursor="Hand"/>
                 <Button Content="设置" Click="Settings_Click" Margin="8,0,0,0"
                         Padding="14,7" Cursor="Hand"/>
+                <!-- ========== 新增网段设置按钮 ========== -->
+                <Button Content="网段设置" Click="OpenCidrConfig_Click" Margin="8,0,0,0"
+                        Padding="14,7" Cursor="Hand"/>
+                <Button Content="重新加载网段规则" Command="{Binding ReloadCampusRuleCommand}" Margin="8,0,0,0"
+                        Padding="14,7" Cursor="Hand"/>
                 <Button Content="隐藏到托盘" Click="HideToTray_Click" Margin="8,0,0,0"
                         Padding="14,7" Cursor="Hand"/>
             </StackPanel>
