@@ -32,6 +32,13 @@ public sealed partial class AppSettings : ObservableObject
     [ObservableProperty]
     private bool _showTotal = true;
 
+    // 新增流量告警配置
+    [ObservableProperty]
+    private bool _enableDailyAlert = false;
+
+    [ObservableProperty]
+    private double _dailyAlertGB = 8.0;
+
     public static AppSettings Load(string path)
     {
         try

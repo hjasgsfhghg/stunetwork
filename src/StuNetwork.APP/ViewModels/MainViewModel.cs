@@ -26,6 +26,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly HashSet<string> _expandedHistory = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _settingsPath;
 
+    // ========== 【流量告警模块 - 适配AppSettings版本，不再单独读写alert_config.json】 ==========
+    private long _campusOutTotalBytes;
+    private bool _alertTriggered;
+    public Action<string, string>? OnShowTrayNotify;
+    // ========================================================================================
+
     private CancellationTokenSource? _loopCts;
     private CancellationTokenSource? _historyCts;
     private Task? _consumerTask;
@@ -108,11 +114,34 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _timer.Tick += (_, _) =>
         {
             try { Refresh(); }
-            catch { /* 界面刷新失败不影响采集，后续P1-#2改成带日志 */ }
+            catch { /* 界面刷新失败不影响采集 */ }
         };
 
         FooterText = configSummary + "  ·  " + dataDirectory;
     }
+
+    #region 【告警模块新增方法，读取Settings里面的阈值】
+    private void CheckAlert(long addBytes)
+    {
+        if (!Settings.EnableDailyAlert || _alertTriggered) return;
+
+        _campusOutTotalBytes += addBytes;
+        long thresholdBytes = (long)(Settings.DailyAlertGB * 1024 * 1024 * 1024);
+
+        if (_campusOutTotalBytes >= thresholdBytes)
+        {
+            _alertTriggered = true;
+            double usedGB = Math.Round(_campusOutTotalBytes / (1024.0 * 1024 * 1024), 2);
+            OnShowTrayNotify?.Invoke($"校园外网流量告警", $"累计已使用 {usedGB} GB，达到你设置的 {Settings.DailyAlertGB} GB 阈值！");
+        }
+    }
+
+    public void ResetCampusOutAlert()
+    {
+        _campusOutTotalBytes = 0;
+        _alertTriggered = false;
+    }
+    #endregion
 
     /// <summary>
     /// 【拓展加分功能】重新加载网段配置、刷新全局单例，配置窗口保存后调用这个
@@ -155,7 +184,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         try { Refresh(); }
-        catch { /* P1-#2 待优化：空catch */ }
+        catch { }
 
         await RefreshHistoryDatesAsync();
     }
@@ -216,7 +245,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         try { Refresh(); }
-        catch { /* P1-#2 待优化：空catch */ }
+        catch { }
 
         if (_running) _timer.Start();
     }
@@ -259,7 +288,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         try { Refresh(); }
-        catch { /* P1-#2 待优化：空catch */ }
+        catch { }
     }
 
     private async Task StopCaptureAsync()
@@ -273,13 +302,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _loopCts = null;
         if (cts is not null)
         {
-            try { cts.Cancel(); } catch { /* P1-#2 待优化：空catch */ }
+            try { cts.Cancel(); } catch { }
         }
 
         await _capture.StopAsync();
 
-        try { if (_consumerTask is not null) await _consumerTask; } catch { /* P1-#2 待优化：空catch */ }
-        try { if (_persistTask is not null) await _persistTask; } catch { /* P1-#2 待优化：空catch */ }
+        try { if (_consumerTask is not null) await _consumerTask; } catch { }
+        try { if (_persistTask is not null) await _persistTask; } catch { }
 
         _consumerTask = null;
         _persistTask = null;
@@ -290,8 +319,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ActionText = "开始采集";
         StatusText = BuildStatusText();
 
+        ResetCampusOutAlert(); // 停止采集，重置告警累计
         try { Refresh(); }
-        catch { /* P1-#2 待优化：空catch */ }
+        catch { }
     }
 
     private async Task ConsumeAsync(CancellationToken cancellationToken)
@@ -337,6 +367,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             foreach (var flow in completed)
             {
                 Interlocked.Add(ref _archivedTotals[(int)flow.Category], flow.PayloadBytes);
+
+                // ========= 重点：只有校园外网，才送入告警统计 =========
+                if (flow.Category == LinkCategory.CampusExternal)
+                {
+                    CheckAlert(flow.PayloadBytes);
+                }
             }
 
             _pendingSave.AddRange(completed);

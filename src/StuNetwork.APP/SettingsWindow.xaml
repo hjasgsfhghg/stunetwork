@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="设置"
-        Width="380" Height="430"
+        Width="380" Height="520"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         Background="#F4F6F9">
@@ -20,6 +20,25 @@
         <CheckBox Content="下行" IsChecked="{Binding ShowDown}" Margin="0,5"/>
         <CheckBox Content="上行" IsChecked="{Binding ShowUp}" Margin="0,5"/>
         <CheckBox Content="合计" IsChecked="{Binding ShowTotal}" Margin="0,5"/>
+
+        <!-- 新增：流量告警配置区域 -->
+        <Separator Margin="0,20,0,10"/>
+        <TextBlock Text="流量告警设置" FontSize="18" FontWeight="SemiBold" Foreground="#111827"/>
+        <TextBlock Text="超过阈值时，右下角弹出托盘通知提醒"
+                   Foreground="#6B7280" FontSize="12" Margin="0,6,0,10"
+                   TextWrapping="Wrap"/>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="每日流量阈值：" VerticalAlignment="Center"/>
+            <TextBox Grid.Column="1" Text="{Binding DailyAlertGB}" Margin="8,0" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="2" Text=" GB" VerticalAlignment="Center"/>
+        </Grid>
+        <CheckBox Content="开启每日流量告警" IsChecked="{Binding EnableDailyAlert}" Margin="0,8"/>
 
         <Button Content="完成" Click="Close_Click" HorizontalAlignment="Right"
                 Margin="0,18,0,0" Padding="22,6" Cursor="Hand"/>

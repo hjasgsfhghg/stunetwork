@@ -20,6 +20,8 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         _viewModel = new MainViewModel();
+        // 绑定告警托盘通知委托
+        _viewModel.OnShowTrayNotify = SendTrayAlertNotification;
         DataContext = _viewModel;
 
         _trayMenu = new System.Windows.Forms.ContextMenuStrip();
@@ -34,6 +36,12 @@ public partial class MainWindow : Window
             Visible = false
         };
         _trayIcon.DoubleClick += (_, _) => ShowFromTray();
+    }
+
+    // 新增：流量告警气泡通知方法
+    public void SendTrayAlertNotification(string title, string msg)
+    {
+        _trayIcon.ShowBalloonTip(3000, title, msg, System.Windows.Forms.ToolTipIcon.Info);
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
