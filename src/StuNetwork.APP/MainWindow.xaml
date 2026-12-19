@@ -4,7 +4,6 @@
         xmlns:controls="clr-namespace:StuNetwork.APP.Controls"
         Title="StuNetwork 流量监控"
         Height="680" Width="1140" MinHeight="580" MinWidth="1000"
-        WindowStartupLocation="CenterScreen"
         Background="#F4F6F9"
         Loaded="Window_Loaded"
         StateChanged="Window_StateChanged">
@@ -143,9 +142,13 @@
 
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
                         <TextBlock Text="日期" VerticalAlignment="Center" Foreground="#374151" FontSize="12" Margin="0,0,8,0"/>
-                        <ComboBox Width="140" ItemsSource="{Binding HistoryDates}"
-                                  SelectedItem="{Binding SelectedHistoryDate, Mode=TwoWay}"/>
+                        <ComboBox Width="140"
+                                  ItemsSource="{Binding HistoryDates}"
+                                  SelectedItem="{Binding SelectedHistoryDate, Mode=TwoWay}"
+                                  IsEditable="False"/>
                         <Button Content="刷新" Command="{Binding RefreshHistoryCommand}" Margin="8,0,0,0"
+                                Padding="14,4" Cursor="Hand"/>
+                        <Button Content="导出" Command="{Binding ExportHistoryCommand}" Margin="8,0,0,0"
                                 Padding="14,4" Cursor="Hand"/>
                         <TextBlock Text="{Binding HistorySummary}" VerticalAlignment="Center" Foreground="#6B7280"
                                    FontSize="12" Margin="14,0,0,0" TextTrimming="CharacterEllipsis"/>

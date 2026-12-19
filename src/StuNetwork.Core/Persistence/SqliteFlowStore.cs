@@ -68,6 +68,12 @@ public sealed class SqliteFlowStore : IAsyncDisposable
         return dates;
     }
 
+    // 辅助：把DateOnly转成绑定用的字符串 yyyy-MM-dd（给ViewModel用）
+    public static string DateToString(DateOnly d) => d.ToString(DateFormat, CultureInfo.InvariantCulture);
+    // 辅助：字符串转回DateOnly
+    public static bool TryStringToDate(string s, out DateOnly d)
+        => DateOnly.TryParseExact(s, DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out d);
+
     public Task InitializeAsync()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -195,6 +201,71 @@ public sealed class SqliteFlowStore : IAsyncDisposable
 
         return result;
     }
+
+    #region 【新增：导出全部历史记录，遍历所有分库，和QueryFlowsAsync签名对齐】
+    /// <summary>
+    /// 查询全部日期库里面所有流量记录，统一按last_seen倒序返回
+    /// </summary>
+    public async Task<IReadOnlyList<FlowSnapshot>> QueryAllAsync()
+    {
+        var all = new List<FlowSnapshot>();
+
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            var dates = GetAvailableDates();
+            foreach (var date in dates)
+            {
+                var connection = await GetConnectionAsync(date, createIfMissing: false).ConfigureAwait(false);
+                if (connection is null) continue;
+
+                await using var command = connection.CreateCommand();
+                command.CommandText = """
+                    SELECT pid, protocol, local_address, local_port, remote_address, remote_port,
+                           conn_id, category, process_name, bytes_in, bytes_out, packets_in, packets_out,
+                           first_seen, last_seen, closed_at
+                    FROM flows
+                    ORDER BY last_seen DESC;
+                    """;
+
+                await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+                while (await reader.ReadAsync().ConfigureAwait(false))
+                {
+                    var key = new FlowKey(
+                        reader.GetInt32(0),
+                        reader.GetString(1),
+                        reader.GetString(2),
+                        reader.GetInt32(3),
+                        reader.GetString(4),
+                        reader.GetInt32(5),
+                        unchecked((ulong)reader.GetInt64(6)));
+
+                    var snap = new FlowSnapshot(
+                        key,
+                        (LinkCategory)reader.GetInt32(7),
+                        reader.GetString(8),
+                        reader.GetInt64(9),
+                        reader.GetInt64(10),
+                        reader.GetInt64(11),
+                        reader.GetInt64(12),
+                        ParseTimestamp(reader.GetString(13)),
+                        ParseTimestamp(reader.GetString(14)),
+                        reader.IsDBNull(15) ? null : ParseTimestamp(reader.GetString(15)));
+                    all.Add(snap);
+                }
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        // 全部记录统一按最后时间倒序
+        return all.OrderByDescending(x => x.LastSeen).ToList();
+    }
+    #endregion
 
     public async ValueTask DisposeAsync()
     {

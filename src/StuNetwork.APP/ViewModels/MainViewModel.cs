@@ -1,9 +1,12 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.Text;
+using System.Windows;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Win32;
 using StuNetwork.Core.Capture;
 using StuNetwork.Core.Classification;
 using StuNetwork.Core.Flows;
@@ -191,37 +194,105 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public void SaveSettings() => Settings.Save(_settingsPath);
 
-    public Task RefreshHistoryDatesAsync()
+    public async Task RefreshHistoryDatesAsync()
     {
         var previous = SelectedHistoryDate;
         var dates = _store.GetAvailableDates()
             .Select(date => date.ToString(DateFormat, CultureInfo.InvariantCulture))
             .ToList();
 
-        HistoryDates.Clear();
-        foreach (var date in dates) HistoryDates.Add(date);
+        // 下拉列表更新，必须切UI线程修改集合
+        App.Current.Dispatcher.Invoke(() =>
+        {
+            HistoryDates.Clear();
+            foreach (var date in dates) HistoryDates.Add(date);
+        });
 
         string? target = null;
         if (previous is not null && dates.Contains(previous)) target = previous;
         else if (dates.Count > 0) target = dates[0];
 
-        SelectedHistoryDate = target;
+        // 修改选中日期属性，触发OnSelectedHistoryDateChanged加载表格
+        App.Current.Dispatcher.Invoke(() =>
+        {
+            SelectedHistoryDate = target;
+        });
 
         if (target is null)
         {
-            HistoryGroups.Clear();
-            HistorySummary = "暂无历史记录";
+            App.Current.Dispatcher.Invoke(() =>
+            {
+                HistoryGroups.Clear();
+                HistorySummary = "暂无历史记录";
+            });
+            return;
         }
-        else if (SelectedHistoryDate == target && previous == target)
-        {
-            LoadHistoryForSelection(target);
-        }
-
-        return Task.CompletedTask;
     }
 
     [RelayCommand]
     private Task RefreshHistoryAsync() => RefreshHistoryDatesAsync();
+
+    #region 【历史记录导出CSV功能｜选中哪天导出哪天】
+    [RelayCommand]
+    private async Task ExportHistoryAsync()
+    {
+        if (string.IsNullOrWhiteSpace(SelectedHistoryDate)
+            || !DateOnly.TryParseExact(SelectedHistoryDate, DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var selectDate))
+        {
+            System.Windows.MessageBox.Show("请先在下拉框选择一个日期！", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        IReadOnlyList<FlowSnapshot> records = await _store.QueryFlowsAsync(selectDate);
+
+        if (records.Count == 0)
+        {
+            System.Windows.MessageBox.Show("当前选中日期下没有历史流量记录，无法导出", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var saveDlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Filter = "CSV表格文件 (*.csv)|*.csv",
+            FileName = $"StuNetwork流量记录_{SelectedHistoryDate}.csv"
+        };
+        if (saveDlg.ShowDialog() != true)
+            return;
+
+        var sb = new StringBuilder();
+        sb.AppendLine("进程名称,PID,协议,本地地址,本地端口,远程地址,远程端口,链路类型,接收字节,发送字节,首次时间,最后时间");
+        foreach (var r in records)
+        {
+            sb.AppendLine(string.Join(",",
+                EscapeCsv(r.ProcessName),
+                r.Key.Pid,
+                EscapeCsv(r.Key.Protocol),
+                EscapeCsv(r.Key.LocalAddress),
+                r.Key.LocalPort,
+                EscapeCsv(r.Key.RemoteAddress),
+                r.Key.RemotePort,
+                EscapeCsv(r.Category.ToString()),
+                r.BytesIn,
+                r.BytesOut,
+                r.FirstSeen.ToString("yyyy-MM-dd HH:mm:ss"),
+                r.LastSeen.ToString("yyyy-MM-dd HH:mm:ss")
+             ));
+        }
+
+        await File.WriteAllTextAsync(saveDlg.FileName, sb.ToString(), Encoding.UTF8);
+        System.Windows.MessageBox.Show($"导出成功！\n选中日期：{SelectedHistoryDate}\n文件路径：{saveDlg.FileName}", "导出完成", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private static string EscapeCsv(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        if (text.Contains(',') || text.Contains('"'))
+        {
+            return $"\"{text.Replace("\"", "\"\"")}\"";
+        }
+        return text;
+    }
+    #endregion
 
     public void SetUiVisible(bool visible)
     {
@@ -476,14 +547,20 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (string.IsNullOrWhiteSpace(value) ||
             !DateOnly.TryParseExact(value, DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
         {
-            HistoryGroups.Clear();
-            if (value is null) HistorySummary = string.Empty;
+            App.Current.Dispatcher.Invoke(() =>
+            {
+                HistoryGroups.Clear();
+                if (value is null) HistorySummary = string.Empty;
+            });
             return;
         }
 
         _expandedHistory.Clear();
-        HistoryGroups.Clear();
-        HistorySummary = "加载中...";
+        App.Current.Dispatcher.Invoke(() =>
+        {
+            HistoryGroups.Clear();
+            HistorySummary = "加载中...";
+        });
 
         var cts = new CancellationTokenSource();
         _historyCts = cts;
@@ -500,22 +577,32 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             long total = 0;
             foreach (var flow in flows) total += flow.PayloadBytes;
 
-            HistoryGroups.Clear();
-            foreach (var group in flows
-                .GroupBy(GetProcessKey, StringComparer.OrdinalIgnoreCase)
-                .OrderByDescending(g => g.Sum(f => f.PayloadBytes)))
+            // ✅ 关键修复：后台查完数据，切回UI线程再修改HistoryGroups
+            App.Current.Dispatcher.Invoke(() =>
             {
-                var list = group.ToList();
-                var row = new ProcessGroupRow(group.Key, list, total, _expandedHistory.Contains(group.Key));
-                row.ExpandedChanged += OnHistoryGroupExpandedChanged;
-                HistoryGroups.Add(row);
-            }
+                HistoryGroups.Clear();
+                foreach (var group in flows
+                    .GroupBy(GetProcessKey, StringComparer.OrdinalIgnoreCase)
+                    .OrderByDescending(g => g.Sum(f => f.PayloadBytes)))
+                {
+                    var list = group.ToList();
+                    var row = new ProcessGroupRow(group.Key, list, total, _expandedHistory.Contains(group.Key));
+                    row.ExpandedChanged += OnHistoryGroupExpandedChanged;
+                    HistoryGroups.Add(row);
+                }
 
-            HistorySummary = $"{date.ToString(DateFormat, CultureInfo.InvariantCulture)}：共 {flows.Count} 条流，总流量 {ByteFormat.Format(total)}";
+                HistorySummary = $"{date.ToString(DateFormat, CultureInfo.InvariantCulture)}：共 {flows.Count} 条流，总流量 {ByteFormat.Format(total)}";
+            });
         }
         catch (Exception ex)
         {
-            if (!cancellationToken.IsCancellationRequested) HistorySummary = "加载失败: " + ex.Message;
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                App.Current.Dispatcher.Invoke(() =>
+                {
+                    HistorySummary = "加载失败: " + ex.Message;
+                });
+            }
         }
     }
 
@@ -554,7 +641,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             var campusPath = FindConfig("campus.txt");
             var campusInternalPath = FindConfig("campus-internal.txt");
-            LinkClassifier.ReloadCidrFiles(campusPath, campusInternalPath);
+            LinkClassifier.ReloadCidrFiles(campusPath ?? string.Empty, campusInternalPath ?? string.Empty);
 
             string noteCampus = campusPath ?? "使用示例网段";
             string noteInternal = campusInternalPath ?? "使用示例网段";
@@ -569,7 +656,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            LinkClassifier.ReloadCidrFiles(null, null);
+            LinkClassifier.ReloadCidrFiles(string.Empty, string.Empty);
             return "配置加载失败: " + ex.Message;
         }
     }
