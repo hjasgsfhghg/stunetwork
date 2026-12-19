@@ -17,6 +17,22 @@ namespace StuNetwork.APP.ViewModels;
 public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 {
     private const string DateFormat = "yyyy-MM-dd";
+    private const int ChartMaxSampleCount = 30;
+
+    // 【图表采样点结构体】
+    public struct ChartSample
+    {
+        public DateTime LocalTime;
+        public long NoiseBps;
+        public long CampusInBps;
+        public long CampusOutBps;
+        public long NonCampusOutBps;
+    }
+
+    // 流量趋势滑动采样队列
+    private readonly Queue<ChartSample> _chartSampleQueue = new();
+    // 对外只读暴露给图表窗口
+    public IEnumerable<ChartSample> ChartSamples => _chartSampleQueue.AsEnumerable();
 
     private readonly CaptureService _capture = new(capacity: 20_000, bufferSizeMB: 16);
     private LinkClassifier _classifier;
@@ -29,11 +45,25 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly HashSet<string> _expandedHistory = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _settingsPath;
 
-    // ========== 【流量告警模块 - 适配AppSettings版本，不再单独读写alert_config.json】 ==========
+    // ========== 流量告警模块 - 适配AppSettings版本 ==========
     private long _campusOutTotalBytes;
     private bool _alertTriggered;
     public Action<string, string>? OnShowTrayNotify;
-    // ========================================================================================
+    // ========================================================
+
+    // ====================== 给流量图表使用【每秒实时流量增量】======================
+    private long _lastCampusInternal;
+    private long _lastCampusExternal;
+    private long _lastNonCampusExternal;
+    private long _lastNoise;
+
+    public long CampusInternalPerSec { get; private set; }
+    public long CampusExternalPerSec { get; private set; }
+    public long NonCampusExternalPerSec { get; private set; }
+    public long NoisePerSec { get; private set; }
+    public long LastSecondUploadBytes { get; private set; }
+    public long LastSecondDownloadBytes { get; private set; }
+    // =============================================================================
 
     private CancellationTokenSource? _loopCts;
     private CancellationTokenSource? _historyCts;
@@ -123,7 +153,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         FooterText = configSummary + "  ·  " + dataDirectory;
     }
 
-    #region 【告警模块新增方法，读取Settings里面的阈值】
+    #region 告警模块 读取Settings里面的阈值
     private void CheckAlert(long addBytes)
     {
         if (!Settings.EnableDailyAlert || _alertTriggered) return;
@@ -147,7 +177,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     #endregion
 
     /// <summary>
-    /// 【拓展加分功能】重新加载网段配置、刷新全局单例，配置窗口保存后调用这个
+    /// 拓展加分功能：重新加载网段配置、刷新全局单例，配置窗口保存后调用这个
     /// </summary>
     public void ReloadClassifier()
     {
@@ -157,7 +187,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         FooterText = configSummary + "  ·  " + Path.GetDirectoryName(_settingsPath);
     }
 
-    // 新增：按钮绑定的RelayCommand
+    // 按钮绑定的RelayCommand
     [RelayCommand]
     private void ReloadCampusRule()
     {
@@ -171,6 +201,15 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             StatusText = "网段规则重载失败：" + ex.Message;
         }
     }
+
+    // ========== 打开流量图表窗口命令，传入this给图表读取真实数据 ==========
+    [RelayCommand]
+    private void OpenChart()
+    {
+        var chartWin = new StuNetwork.APP.FlowChartWindow(this);
+        chartWin.Show();
+    }
+    // ======================================================================
 
     public async Task InitializeAsync()
     {
@@ -223,7 +262,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             App.Current.Dispatcher.Invoke(() =>
             {
                 HistoryGroups.Clear();
-                HistorySummary = "暂无历史记录";
+                HistorySummary = string.Empty;
             });
             return;
         }
@@ -232,7 +271,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand]
     private Task RefreshHistoryAsync() => RefreshHistoryDatesAsync();
 
-    #region 【历史记录导出CSV功能｜选中哪天导出哪天】
+    #region 历史记录导出CSV功能｜选中哪天导出哪天
     [RelayCommand]
     private async Task ExportHistoryAsync()
     {
@@ -439,7 +478,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             {
                 Interlocked.Add(ref _archivedTotals[(int)flow.Category], flow.PayloadBytes);
 
-                // ========= 重点：只有校园外网，才送入告警统计 =========
+                // 重点：只有校园外网，才送入告警统计
                 if (flow.Category == LinkCategory.CampusExternal)
                 {
                     CheckAlert(flow.PayloadBytes);
@@ -513,6 +552,38 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             CampusExternalText = ByteFormat.Format(totals[(int)LinkCategory.CampusExternal]);
             NonCampusExternalText = ByteFormat.Format(totals[(int)LinkCategory.NonCampusExternal]);
 
+            // ===================== 计算每秒增量，给图表 =====================
+            CampusInternalPerSec = totals[(int)LinkCategory.CampusInternal] - _lastCampusInternal;
+            CampusExternalPerSec = totals[(int)LinkCategory.CampusExternal] - _lastCampusExternal;
+            NonCampusExternalPerSec = totals[(int)LinkCategory.NonCampusExternal] - _lastNonCampusExternal;
+            NoisePerSec = totals[(int)LinkCategory.Noise] - _lastNoise;
+
+            // 上下行汇总（保留你原来的逻辑）
+            LastSecondDownloadBytes = CampusInternalPerSec + CampusExternalPerSec + NonCampusExternalPerSec + NoisePerSec;
+            LastSecondUploadBytes = 0;
+
+            // 更新上一轮基数
+            _lastCampusInternal = totals[(int)LinkCategory.CampusInternal];
+            _lastCampusExternal = totals[(int)LinkCategory.CampusExternal];
+            _lastNonCampusExternal = totals[(int)LinkCategory.NonCampusExternal];
+            _lastNoise = totals[(int)LinkCategory.Noise];
+            // =====================================================================
+
+            // ✅ 采集运行时，追加采样记录，本地时间DateTime.Now
+            if (_running)
+            {
+                _chartSampleQueue.Enqueue(new ChartSample
+                {
+                    LocalTime = DateTime.Now,
+                    NoiseBps = NoisePerSec,
+                    CampusInBps = CampusInternalPerSec,
+                    CampusOutBps = CampusExternalPerSec,
+                    NonCampusOutBps = NonCampusExternalPerSec
+                });
+                if (_chartSampleQueue.Count > ChartMaxSampleCount)
+                    _chartSampleQueue.Dequeue();
+            }
+
             StatusText = BuildStatusText();
         }
         finally
@@ -577,7 +648,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             long total = 0;
             foreach (var flow in flows) total += flow.PayloadBytes;
 
-            // ✅ 关键修复：后台查完数据，切回UI线程再修改HistoryGroups
+            // 后台查完数据，切回UI线程再修改HistoryGroups
             App.Current.Dispatcher.Invoke(() =>
             {
                 HistoryGroups.Clear();

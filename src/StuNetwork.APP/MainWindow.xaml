@@ -60,6 +60,9 @@
                         Padding="14,7" Cursor="Hand"/>
                 <Button Content="隐藏到托盘" Click="HideToTray_Click" Margin="8,0,0,0"
                         Padding="14,7" Cursor="Hand"/>
+                <!-- 拓展功能：流量趋势图按钮，绑定ViewModel里的OpenChartCommand -->
+                <Button Content="流量趋势图" Command="{Binding OpenChartCommand}" Margin="8,0,0,0"
+                        Padding="14,7" Cursor="Hand"/>
             </StackPanel>
         </Grid>
 
